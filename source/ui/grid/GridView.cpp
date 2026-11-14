@@ -85,6 +85,8 @@ GridView::GridView (Callbacks cbs) : cbs_ (std::move (cbs))
             cellCbs.onRelease = [this] (int t, int rr) { if (cbs_.onCellRelease) cbs_.onCellRelease (t, rr); };
             cellCbs.onCreatePlaceholder = [this] (int t, int rr) { if (cbs_.onCellCreatePlaceholder) cbs_.onCellCreatePlaceholder (t, rr); };
             cellCbs.onDelete = [this] (int t, int rr) { if (cbs_.onCellDelete) cbs_.onCellDelete (t, rr); };
+            cellCbs.onEdit = [this] (int t, int rr) { if (cbs_.onCellEdit) cbs_.onCellEdit (t, rr); };
+            cellCbs.onEditAlternate = [this] (int t, int rr) { if (cbs_.onCellEditAlternate) cbs_.onCellEditAlternate (t, rr); };
 
             auto cell = std::make_unique<ClipCell> (viewport_.logicalTrack (c), viewport_.logicalRow (r), cellCbs);
             addAndMakeVisible (*cell);

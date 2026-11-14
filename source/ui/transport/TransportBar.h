@@ -9,6 +9,9 @@
 namespace reaperlooper
 {
 
+/** Phase 5's dual cell-editing mode - see ReaperCellSync and PianoRollEditor's doc comments. A global setting for now, not persisted or per-cell (see the plan). */
+enum class CellEditorMode { BuiltIn, ReaperNative };
+
 /**
  * A minimal transport strip - deliberately not `sequenced`'s TransportBar
  * (BPM drag/tap-tempo, rewind/play/stop, project save/load). None of that
@@ -26,6 +29,7 @@ public:
     {
         std::function<void()> onToggleRecord;
         std::function<void (LaunchQuantize)> onGlobalQuantizeChanged;
+        std::function<void (CellEditorMode)> onCellEditorModeChanged;
     };
 
     explicit TransportBar (Callbacks cbs);
@@ -43,6 +47,7 @@ private:
     juce::Label bpmLabel_;
     juce::TextButton recordButton_ { "REC" };
     juce::ComboBox quantizeCombo_;
+    juce::ComboBox cellEditorModeCombo_;
     juce::Label statusLabel_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransportBar)

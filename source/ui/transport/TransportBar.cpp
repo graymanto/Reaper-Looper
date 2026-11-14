@@ -43,6 +43,16 @@ TransportBar::TransportBar (Callbacks cbs) : cbs_ (std::move (cbs))
     };
     addAndMakeVisible (quantizeCombo_);
 
+    cellEditorModeCombo_.addItem ("Built-in editor", static_cast<int> (CellEditorMode::BuiltIn) + 1);
+    cellEditorModeCombo_.addItem ("Edit in REAPER", static_cast<int> (CellEditorMode::ReaperNative) + 1);
+    cellEditorModeCombo_.setSelectedId (static_cast<int> (CellEditorMode::BuiltIn) + 1, juce::dontSendNotification);
+    cellEditorModeCombo_.onChange = [this]
+    {
+        if (cbs_.onCellEditorModeChanged)
+            cbs_.onCellEditorModeChanged (static_cast<CellEditorMode> (cellEditorModeCombo_.getSelectedId() - 1));
+    };
+    addAndMakeVisible (cellEditorModeCombo_);
+
     statusLabel_.setFont (Theme::monoFont (11.0f));
     statusLabel_.setColour (juce::Label::textColourId, Theme::textDim);
     statusLabel_.setJustificationType (juce::Justification::centredRight);
@@ -76,6 +86,8 @@ void TransportBar::resized()
     recordButton_.setBounds (bounds.removeFromLeft (56));
     bounds.removeFromLeft (8);
     quantizeCombo_.setBounds (bounds.removeFromLeft (140));
+    bounds.removeFromLeft (8);
+    cellEditorModeCombo_.setBounds (bounds.removeFromLeft (150));
     statusLabel_.setBounds (bounds);
 }
 

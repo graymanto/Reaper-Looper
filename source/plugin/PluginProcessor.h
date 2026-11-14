@@ -6,6 +6,8 @@
 #include "core/controller/GridViewport.h"
 #include "LaunchpadController.h"
 #include "UiEventQueue.h"
+#include "ClipEditCommitQueue.h"
+#include "reaper/ReaperCellSync.h"
 
 namespace reaperlooper
 {
@@ -72,6 +74,8 @@ public:
     const Session& getSession() const noexcept { return session_; }
     const GridViewport& getViewport() const noexcept { return viewport_; }
     UiEventQueue& getUiEventQueue() noexcept { return uiEventQueue_; }
+    ClipEditCommitQueue& getClipEditCommitQueue() noexcept { return clipEditCommitQueue_; }
+    ReaperCellSync& getReaperCellSync() noexcept { return reaperCellSync_; }
 
     /** A thread-safe snapshot of the transport read during the most recent processBlock() - safe to poll from the UI thread. */
     HostTransportState getLastTransportState() const noexcept;
@@ -79,12 +83,15 @@ public:
 private:
     void autoDetectApcMiniMk2();
     void dispatchUiEvents (const HostTransportState& transport);
+    void dispatchClipEditCommits();
 
     ReaperApi reaperApi_;
     Session session_;
     GridViewport viewport_;
     LaunchpadController launchpadController_;
     UiEventQueue uiEventQueue_;
+    ClipEditCommitQueue clipEditCommitQueue_;
+    ReaperCellSync reaperCellSync_;
     std::vector<juce::MidiBuffer> trackOutputs_;
 
     mutable juce::SpinLock transportStateLock_;

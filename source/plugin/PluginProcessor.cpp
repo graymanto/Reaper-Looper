@@ -112,6 +112,26 @@ void ReaperLooperProcessor::dispatchUiEvents (const HostTransportState& transpor
     }
 }
 
+void ReaperLooperProcessor::dispatchClipEditCommits()
+{
+    // Same reasoning as dispatchUiEvents() - a commit (from either the
+    // built-in PianoRollEditor's "Save & Close" or REAPER-native mode's
+    // "sync from REAPER") replaces a Track's clip, so it's applied here,
+    // not from wherever the commit was produced (the message thread).
+    for (auto& commit : clipEditCommitQueue_.drain())
+    {
+        if (commit.track < 0 || commit.track >= session_.getNumTracks())
+            continue;
+
+        auto clip = std::make_unique<MidiClip>();
+        clip->setLengthBeats (commit.lengthBeats);
+        for (const auto& n : commit.notes)
+            clip->addNote (n);
+
+        session_.getTrack (commit.track).setClip (commit.row, std::move (clip));
+    }
+}
+
 void ReaperLooperProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     const int numSamples = buffer.getNumSamples();
@@ -123,6 +143,7 @@ void ReaperLooperProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
 
     dispatchUiEvents (transport);
+    dispatchClipEditCommits();
 
     // Pad/scene/track-button input from real hardware -> Session/Track calls.
     launchpadController_.processBlock (session_, viewport_, transport, numSamples, trackOutputs_);

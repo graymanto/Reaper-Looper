@@ -41,6 +41,8 @@ public:
         std::function<void (int track, int row)> onCellRelease;
         std::function<void (int track, int row)> onCellCreatePlaceholder;
         std::function<void (int track, int row)> onCellDelete;
+        std::function<void (int track, int row)> onCellEdit;          ///< Double-click an occupied cell.
+        std::function<void (int track, int row)> onCellEditAlternate; ///< Shift+double-click an occupied cell.
         std::function<void (int row)> onSceneLaunch;
         std::function<void (int track)> onTrackStop;
         std::function<void()> onAddTrack;

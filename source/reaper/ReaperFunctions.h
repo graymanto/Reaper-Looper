@@ -63,6 +63,34 @@ struct ReaperFunctions
     void (*undo_endBlock2) (ReaProject*, const char*, int) = nullptr;
 
     //==============================================================================
+    // MIDI items/takes (Phase 5: REAPER-native cell editing)
+    //
+    // Two distinct coordinate systems are in play here, deliberately kept
+    // separate rather than assumed interchangeable (see ReaperCellSync's
+    // doc comment for why that distinction matters):
+    //  - createNewMIDIItemInProj's start/end (with qn=true) and
+    //    timeMap_QNToTime/timeMap2_timeToBeats's fullbeats are PROJECT
+    //    quarter notes - the same unit Session/Track already use.
+    //  - MIDI_InsertNote/MIDI_GetNote's ppq positions are TAKE-RELATIVE
+    //    MIDI TICKS (not quarter notes - REAPER's own ticks-per-quarter-note
+    //    preference, often 960), converted via midi_getPPQPosFromProjTime/
+    //    midi_getProjTimeFromPPQPos (themselves routed through project TIME
+    //    in seconds, not QN directly).
+
+    MediaItem* (*createNewMIDIItemInProj) (MediaTrack*, double, double, const bool*) = nullptr;
+    bool (*deleteTrackMediaItem) (MediaTrack*, MediaItem*) = nullptr;
+    MediaItem_Take* (*getActiveTake) (MediaItem*) = nullptr;
+    bool (*midi_insertNote) (MediaItem_Take*, bool, bool, double, double, int, int, int, const bool*) = nullptr;
+    int (*midi_countEvts) (MediaItem_Take*, int*, int*, int*) = nullptr;
+    bool (*midi_getNote) (MediaItem_Take*, int, bool*, bool*, double*, double*, int*, int*, int*) = nullptr;
+    double (*midi_getPPQPosFromProjTime) (MediaItem_Take*, double) = nullptr;
+    double (*midi_getProjTimeFromPPQPos) (MediaItem_Take*, double) = nullptr;
+    double (*timeMap_QNToTime) (double) = nullptr;
+    void (*setMediaItemSelected) (MediaItem*, bool) = nullptr;
+    void (*selectAllMediaItems) (ReaProject*, bool) = nullptr;
+    void (*main_OnCommand) (int, int) = nullptr;
+
+    //==============================================================================
     /** Production use: populates every member from the resolved global REAPER API symbols. */
     static ReaperFunctions fromGlobalApi();
 };

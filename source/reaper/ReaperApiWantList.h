@@ -26,6 +26,7 @@
 #define REAPERAPI_WANT_CSurf_OnPlay
 #define REAPERAPI_WANT_CSurf_OnRecord
 #define REAPERAPI_WANT_CSurf_OnStop
+#define REAPERAPI_WANT_DeleteTrackMediaItem
 #define REAPERAPI_WANT_GetActiveTake
 #define REAPERAPI_WANT_GetPlayPosition2Ex
 #define REAPERAPI_WANT_GetPlayStateEx
@@ -35,9 +36,16 @@
 #define REAPERAPI_WANT_GetTrack
 #define REAPERAPI_WANT_GetTrackNumSends
 #define REAPERAPI_WANT_InsertTrackAtIndex
+#define REAPERAPI_WANT_Main_OnCommand
 #define REAPERAPI_WANT_Master_GetTempo
+#define REAPERAPI_WANT_MIDI_CountEvts
+#define REAPERAPI_WANT_MIDI_GetNote
+#define REAPERAPI_WANT_MIDI_GetPPQPosFromProjTime
+#define REAPERAPI_WANT_MIDI_GetProjTimeFromPPQPos
 #define REAPERAPI_WANT_MIDI_InsertNote
 #define REAPERAPI_WANT_RemoveTrackSend
+#define REAPERAPI_WANT_SelectAllMediaItems
+#define REAPERAPI_WANT_SetMediaItemSelected
 #define REAPERAPI_WANT_SetTrackSendInfo_Value
 #define REAPERAPI_WANT_TimeMap2_timeToBeats
 #define REAPERAPI_WANT_TimeMap2_timeToQN

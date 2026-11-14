@@ -8,9 +8,11 @@ add_executable(ReaperLooperTests
     reaper/TransportBridgeTests.cpp
     reaper/TrackRegistryTests.cpp
     reaper/TrackRouterTests.cpp
+    reaper/ReaperCellSyncTests.cpp
     controller/LaunchpadProfileTests.cpp
     controller/GridViewportTests.cpp
     plugin/UiEventQueueTests.cpp
+    plugin/ClipEditCommitQueueTests.cpp
 )
 
 target_include_directories(ReaperLooperTests PRIVATE ${CMAKE_SOURCE_DIR}/source)

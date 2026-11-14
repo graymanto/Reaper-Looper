@@ -5,16 +5,24 @@
 #include "ui/ReaperLooperLookAndFeel.h"
 #include "ui/transport/TransportBar.h"
 #include "ui/grid/GridView.h"
+#include "core/model/MidiNote.h"
+#include <vector>
 
 namespace reaperlooper
 {
 
 /**
- * The real grid editor (Phase 4) - replaces the Phase 0-3 plain-text
- * status view with TransportBar + GridView. Every interaction is pushed
- * into the processor's UiEventQueue (or, for routing, calls TrackRouter
- * directly - that doesn't touch Session/Track, see UiEventQueue's doc
- * comment for why the two are handled differently); refresh() just reads.
+ * The grid editor. TransportBar + GridView (Phase 4), plus Phase 5's
+ * dual-mode cell editing: double-clicking an occupied cell opens either
+ * the built-in PianoRollEditor or hands off to REAPER's own MIDI editor,
+ * depending on the TransportBar's "Built-in editor"/"Edit in REAPER"
+ * setting (cellEditorMode_ - a plain UI-thread field, not persisted yet).
+ *
+ * Every Session-mutating interaction is pushed into the processor's
+ * UiEventQueue or ClipEditCommitQueue (never applied directly here - see
+ * their doc comments for why); routing calls TrackRouter directly since
+ * that only talks to REAPER, not Session. refresh() (the timer callback)
+ * only reads.
  */
 class ReaperLooperEditor final : public juce::AudioProcessorEditor,
                                   private juce::Timer
@@ -31,8 +39,17 @@ private:
     juce::String buildReaperStatusText() const;
     juce::String buildHardwareStatusText() const;
 
+    /** A momentary, by-value read of (track,row)'s current notes/length - never a retained pointer. See PianoRollEditor's doc comment for why that distinction matters here specifically. */
+    std::pair<std::vector<MidiNote>, double> fetchNotesAndLength (int track, int row) const;
+    juce::Colour colourForTrack (int track) const;
+
+    void openPianoRollFor (int track, int row);
+    void openInReaper (int track, int row);
+    void syncFromReaper (int track, int row);
+
     ReaperLooperProcessor& processor_;
     ReaperLooperLookAndFeel lookAndFeel_;
+    CellEditorMode cellEditorMode_ { CellEditorMode::BuiltIn };
 
     TransportBar transportBar_;
     GridView gridView_;

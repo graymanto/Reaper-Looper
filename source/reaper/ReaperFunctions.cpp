@@ -35,6 +35,19 @@ ReaperFunctions ReaperFunctions::fromGlobalApi()
     f.undo_beginBlock2 = ::Undo_BeginBlock2;
     f.undo_endBlock2 = ::Undo_EndBlock2;
 
+    f.createNewMIDIItemInProj = ::CreateNewMIDIItemInProj;
+    f.deleteTrackMediaItem = ::DeleteTrackMediaItem;
+    f.getActiveTake = ::GetActiveTake;
+    f.midi_insertNote = ::MIDI_InsertNote;
+    f.midi_countEvts = ::MIDI_CountEvts;
+    f.midi_getNote = ::MIDI_GetNote;
+    f.midi_getPPQPosFromProjTime = ::MIDI_GetPPQPosFromProjTime;
+    f.midi_getProjTimeFromPPQPos = ::MIDI_GetProjTimeFromPPQPos;
+    f.timeMap_QNToTime = ::TimeMap_QNToTime;
+    f.setMediaItemSelected = ::SetMediaItemSelected;
+    f.selectAllMediaItems = ::SelectAllMediaItems;
+    f.main_OnCommand = ::Main_OnCommand;
+
     return f;
 }
 

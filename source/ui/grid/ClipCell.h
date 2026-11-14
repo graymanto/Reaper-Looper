@@ -36,6 +36,8 @@ public:
         std::function<void (int track, int row)> onRelease;           ///< Mouse-up over a clip (Gate mode release).
         std::function<void (int track, int row)> onCreatePlaceholder; ///< Double-click an empty cell.
         std::function<void (int track, int row)> onDelete;            ///< Right-click an occupied cell.
+        std::function<void (int track, int row)> onEdit;              ///< Double-click an occupied cell.
+        std::function<void (int track, int row)> onEditAlternate;     ///< Shift+double-click an occupied cell - meaning depends on the active cell-editing mode (GridView's owner decides).
     };
 
     struct State

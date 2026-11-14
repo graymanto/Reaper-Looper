@@ -104,6 +104,8 @@ add_library(ReaperLooperReaperAdapter STATIC
     source/reaper/TrackRegistry.cpp
     source/reaper/TrackRouter.h
     source/reaper/TrackRouter.cpp
+    source/reaper/ReaperCellSync.h
+    source/reaper/ReaperCellSync.cpp
     source/reaper/sdk/ReaperForwardDecls.h
     source/reaper/sdk/reaper_plugin_functions.h
     source/reaper/sdk/reaper_vst3_interfaces.h
@@ -154,6 +156,7 @@ target_sources(ReaperLooper
         source/ui/grid/ClipCell.cpp
         source/ui/grid/GridView.cpp
         source/ui/transport/TransportBar.cpp
+        source/ui/pianoroll/PianoRollEditor.cpp
 )
 
 target_include_directories(ReaperLooper

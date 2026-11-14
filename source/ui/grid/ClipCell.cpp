@@ -222,10 +222,24 @@ void ClipCell::mouseUp (const juce::MouseEvent& e)
         cbs_.onRelease (track_, row_);
 }
 
-void ClipCell::mouseDoubleClick (const juce::MouseEvent&)
+void ClipCell::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (! state_.hasClip && cbs_.onCreatePlaceholder)
-        cbs_.onCreatePlaceholder (track_, row_);
+    if (! state_.hasClip)
+    {
+        if (cbs_.onCreatePlaceholder)
+            cbs_.onCreatePlaceholder (track_, row_);
+        return;
+    }
+
+    if (e.mods.isShiftDown())
+    {
+        if (cbs_.onEditAlternate)
+            cbs_.onEditAlternate (track_, row_);
+    }
+    else if (cbs_.onEdit)
+    {
+        cbs_.onEdit (track_, row_);
+    }
 }
 
 void ClipCell::mouseEnter (const juce::MouseEvent&) { hovered_ = true; repaint(); }

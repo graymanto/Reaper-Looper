@@ -2,6 +2,8 @@
 #include "reaper/TrackRegistry.h"
 #include "reaper/TrackRouter.h"
 #include "reaper/TransportBridge.h"
+#include "core/model/MidiClip.h"
+#include "ui/pianoroll/PianoRollEditor.h"
 
 namespace reaperlooper
 {
@@ -20,7 +22,8 @@ ReaperLooperEditor::ReaperLooperEditor (ReaperLooperProcessor& p)
           // matches Session::setGlobalDefaultQuantize()'s own documented
           // scope. Queued rather than called directly for the same reason
           // every other Session mutation is - see UiEventQueue's doc comment.
-          [this] (LaunchQuantize q) { processor_.getUiEventQueue().pushSetGlobalQuantize (q); }
+          [this] (LaunchQuantize q) { processor_.getUiEventQueue().pushSetGlobalQuantize (q); },
+          [this] (CellEditorMode m) { cellEditorMode_ = m; }
       }),
       gridView_ ({
           [this] (int t, int r) { processor_.getUiEventQueue().pushPadDown (t, r); },
@@ -28,6 +31,8 @@ ReaperLooperEditor::ReaperLooperEditor (ReaperLooperProcessor& p)
           [this] (int t, int r) { processor_.getUiEventQueue().pushPadUp (t, r); },
           [this] (int t, int r) { processor_.getUiEventQueue().pushCreatePlaceholder (t, r); },
           [this] (int t, int r) { processor_.getUiEventQueue().pushClearClip (t, r); },
+          [this] (int t, int r) { cellEditorMode_ == CellEditorMode::BuiltIn ? openPianoRollFor (t, r) : openInReaper (t, r); },
+          [this] (int t, int r) { if (cellEditorMode_ == CellEditorMode::ReaperNative) syncFromReaper (t, r); },
           [this] (int r) { processor_.getUiEventQueue().pushSceneLaunch (r); },
           [this] (int t) { processor_.getUiEventQueue().pushTrackStop (t); },
           [this] { processor_.getUiEventQueue().pushAddTrack(); },
@@ -114,6 +119,98 @@ juce::String ReaperLooperEditor::buildReaperStatusText() const
     if (api.numUnresolvedFunctions() > 0)
         return "REAPER: partial (" + juce::String (api.numUnresolvedFunctions()) + " unresolved)";
     return "REAPER: not connected";
+}
+
+std::pair<std::vector<MidiNote>, double> ReaperLooperEditor::fetchNotesAndLength (int track, int row) const
+{
+    // A momentary, by-value read, never a retained pointer - see the
+    // class doc comment and PianoRollEditor's for why that distinction
+    // is the actual safety boundary here, not just a style preference.
+    const auto& session = processor_.getSession();
+    if (track < 0 || track >= session.getNumTracks())
+        return { {}, 4.0 };
+
+    const auto* clip = session.getTrack (track).getClip (row);
+    if (clip == nullptr)
+        return { {}, 4.0 };
+
+    if (const auto* midiClip = dynamic_cast<const MidiClip*> (clip))
+        return { midiClip->getNotes(), midiClip->getLengthBeats() };
+
+    return { {}, clip->getLengthBeats() };
+}
+
+juce::Colour ReaperLooperEditor::colourForTrack (int track) const
+{
+    const auto& session = processor_.getSession();
+    if (track < 0 || track >= session.getNumTracks())
+        return Theme::textDim;
+
+    const auto argb = session.getTrack (track).getColourARGB();
+    return argb != 0 ? juce::Colour (argb) : Theme::trackColours[static_cast<size_t> (track % 8)];
+}
+
+void ReaperLooperEditor::openPianoRollFor (int track, int row)
+{
+    auto [notes, lengthBeats] = fetchNotesAndLength (track, row);
+    const auto colour = colourForTrack (track);
+    const auto beatsPerBar = processor_.getLastTransportState().barLengthQuarterNotes;
+
+    PianoRollEditor::Callbacks cbs;
+    cbs.onCommit = [this, track, row] (std::vector<MidiNote> newNotes, double newLength)
+    {
+        ClipEditCommit commit;
+        commit.track = track;
+        commit.row = row;
+        commit.notes = std::move (newNotes);
+        commit.lengthBeats = newLength;
+        processor_.getClipEditCommitQueue().push (std::move (commit));
+    };
+
+    auto* content = new PianoRollEditor (std::move (notes), lengthBeats, colour, beatsPerBar, cbs);
+
+    juce::DialogWindow::LaunchOptions opts;
+    opts.content.setOwned (content);
+    opts.dialogTitle = "Edit Clip";
+    opts.dialogBackgroundColour = Theme::background;
+    opts.escapeKeyTriggersCloseButton = true;
+    opts.useNativeTitleBar = true;
+    opts.resizable = true;
+    opts.launchAsync();
+}
+
+void ReaperLooperEditor::openInReaper (int track, int row)
+{
+    const auto& api = processor_.getReaperApi();
+    if (! api.isConnected())
+        return;
+
+    const auto [notes, lengthBeats] = fetchNotesAndLength (track, row);
+    auto& sync = processor_.getReaperCellSync();
+    sync.syncNotesToItem (api.getFunctions(), api.getHostProject(), track, row, notes, lengthBeats);
+    sync.openNativeEditor (api.getFunctions(), api.getHostProject(), track, row);
+}
+
+void ReaperLooperEditor::syncFromReaper (int track, int row)
+{
+    const auto& api = processor_.getReaperApi();
+    if (! api.isConnected())
+        return;
+
+    auto& sync = processor_.getReaperCellSync();
+    if (! sync.hasItem (track, row))
+        return;
+
+    auto notes = sync.readNotesFromItem (api.getFunctions(), track, row);
+    const auto [existingNotes, lengthBeats] = fetchNotesAndLength (track, row);
+    juce::ignoreUnused (existingNotes);
+
+    ClipEditCommit commit;
+    commit.track = track;
+    commit.row = row;
+    commit.notes = std::move (notes);
+    commit.lengthBeats = lengthBeats;
+    processor_.getClipEditCommitQueue().push (std::move (commit));
 }
 
 juce::String ReaperLooperEditor::buildHardwareStatusText() const
