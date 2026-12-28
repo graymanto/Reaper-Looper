@@ -44,9 +44,14 @@ creation) lands in REAPER's own undo history.
   diff-cached LED feedback reflecting live clip state (off / occupied /
   queued / playing / stop-queued), with correct note-on *and* note-off
   handling so Gate and Repeat launch modes work from real hardware.
-- **Project save/load** via a versioned, validated serialization format.
+- **Saved with your REAPER project.** The whole grid (clips, settings,
+  editing mode) is stored in the plugin's state, so it comes back when the
+  project is reopened.
+- **MIDI out on per-column channels.** Each grid column plays on its own
+  MIDI channel (column 1 = channel 1, ...), which is exactly what that
+  column's REAPER send filters on.
 - **A real grid UI.** The clip grid, track headers with a REAPER-track
-  routing picker and stop button, the scene-launch rail, paging/add
+  routing picker (read back from REAPER's actual sends) and stop button, the scene-launch rail, paging/add
   controls for growing past the visible window, and a transport strip
   showing REAPER's live position/tempo. Mouse clicks and APC mini mk2 pad
   presses are fully equivalent inputs — both go through the same engine
@@ -56,7 +61,28 @@ creation) lands in REAPER's own undo history.
   off to REAPER's own MIDI editor instead — a toggle in the transport bar
   switches between the two. REAPER-native mode backs each cell with a real
   MIDI item on a hidden holding track; shift+double-click pulls edits made
-  there back into the grid.
+  there back into the grid. Those items are tagged with their cell, so
+  they're found again after a project reload.
+- **Audio clips.** Drop a WAV/AIFF/FLAC/MP3/OGG loop on a cell (or use
+  its right-click menu). It follows REAPER's tempo using REAPER's own
+  time-stretch engine, so pitch is kept, and launches/loops/follows
+  actions on the same bar grid as MIDI clips. The loop's original tempo
+  comes from the file's ACID metadata, a tempo in its name ("drums 92
+  bpm"), or else its length (assumed to be a whole number of bars);
+  double-click the clip to correct it. Each of the first 16 columns has
+  its own stereo output, carried to its routed track by the same send as
+  its MIDI; unrouted columns play from the looper's own track.
+- **Record Performance.** Arm "REC GRID" in the transport bar and play:
+  everything the grid plays - including follow actions, legato, gate and
+  repeat - is written to the timeline when you stop, as one item per
+  clip played (MIDI items for MIDI clips, looped audio items for audio
+  clips), on that column's routed track, starting and ending exactly
+  where the clip launched and stopped, and named after the clip. One
+  undo step removes the whole take.
+- **Creating clips.** Double-click an empty cell for a blank one-bar clip
+  (opened straight in the editor), or right-click for a menu: new blank
+  clip, import a `.mid` file, edit, delete. Dropping a `.mid` file onto a
+  cell imports it there too.
 
 ## Roadmap
 
@@ -69,8 +95,8 @@ creation) lands in REAPER's own undo history.
 - [x] The grid UI
 - [x] Cell MIDI editing — a built-in piano roll, or REAPER's own MIDI
       editor via a hidden holding track, switchable
-- [ ] Audio clips (tempo-synced file playback)
-- [ ] Record Performance — capture a live grid performance as real MIDI
+- [x] Audio clips (tempo-synced file playback)
+- [x] Record Performance — capture a live grid performance as real MIDI
       items on the timeline, for song arrangement/prototyping
 - [ ] Launchpad Mini Mk3 support
 - [ ] Companion extension for a REAPER Action List entry / global hotkey
@@ -104,11 +130,13 @@ REAPER project (`tests/reaper/FakeReaper.h`).
 Insert `ReaperLooper` as an FX on any track in REAPER (or run the
 Standalone build to try the UI without REAPER - it'll just show
 "not connected" where REAPER data would appear). A new instance starts
-with an 8×8 grid: double-click an empty cell for a short placeholder clip,
-then double-click it again to edit - in "Built-in editor" mode (the
-transport bar's dropdown) that opens a piano roll; in "Edit in REAPER"
-mode it opens the clip in REAPER's own MIDI editor instead (shift+double-
-click the same cell afterwards to pull those edits back into the grid).
+with an 8×8 grid: double-click an empty cell to create a blank clip and
+edit it - in "Built-in editor" mode (the transport bar's dropdown) that
+opens a piano roll; in "Edit in REAPER" mode it opens the clip in REAPER's
+own MIDI editor instead (shift+double-click the same cell afterwards to
+pull those edits back into the grid). Or drop a `.mid` file on a cell.
+To hear it, route a column to an instrument track with the column
+header's routing picker.
 Click a clip to launch it; press Play in REAPER first if launches don't
 seem to resolve - quantized launches only resolve while the transport is
 running. "+ Track"/"+ Scene" grow the grid past 8×8; the paging arrows
@@ -139,16 +167,25 @@ running. "+ Track"/"+ Scene" grow the grid past 8×8; the paging arrows
 
 ### Known limitations
 
-- New clips still start as a placeholder created by double-clicking an
-  empty cell (a fixed 1-bar clip, one note) - there's no "create blank"
-  or "import MIDI file" affordance yet; you then edit that placeholder
-  using either cell-editing mode.
+- Record Performance: each pass of a REAPER loop (or a seek) becomes a
+  separate take, so loop recording stacks overlapping items rather than
+  replacing them. Clips played in an unrouted column are skipped (the
+  status bar says how many).
+- Audio clips: only the first 16 columns have audio outputs; starting or
+  stopping a clip mid-waveform can click (no fades yet); clips refer to
+  their file by path, so moving the file breaks the clip (the status bar
+  reports files that couldn't be loaded). REAPER loops a recorded audio
+  item over the whole file, so a clip whose loop length was set
+  differently from its file loops differently on the timeline.
 - The cell-editing mode (built-in vs REAPER-native) is a single global
-  setting, held only in memory - not persisted, and not a per-cell
-  override. REAPER-native mode's shadow MIDI items are also not yet
-  persisted/relinked across a project reload (a fresh item is created the
-  next time a cell is synced to REAPER, orphaning the old one on the
-  shadow track).
+  setting per plugin instance - not a per-cell override.
+- Only 16 MIDI channels exist, so grid columns 17+ share a channel (and
+  so a send) with column N-16. Lifting this needs REAPER's MIDI bus
+  routing, not done yet.
+- The host track's own MIDI input feeds Capture but is not passed
+  through to the output.
+- Deleting a clip doesn't remove its hidden REAPER item (re-creating a
+  clip in that cell reuses the slot).
 - The built-in piano roll is deliberately minimal: a fixed C2-C6 range, a
   sixteenth-note snap grid, no velocity editing or zoom controls.
 - No density-weighted visualization on a clip's circular badge (an evenly

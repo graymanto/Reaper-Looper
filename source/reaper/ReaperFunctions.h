@@ -55,6 +55,7 @@ struct ReaperFunctions
     int (*getTrackNumSends) (MediaTrack*, int) = nullptr;
     void* (*getSetTrackSendInfo) (MediaTrack*, int, int, const char*, void*) = nullptr;
     bool (*setTrackSendInfo_Value) (MediaTrack*, int, int, const char*, double) = nullptr;
+    double (*getTrackSendInfo_Value) (MediaTrack*, int, int, const char*) = nullptr;
 
     //==============================================================================
     // Undo
@@ -89,6 +90,28 @@ struct ReaperFunctions
     void (*setMediaItemSelected) (MediaItem*, bool) = nullptr;
     void (*selectAllMediaItems) (ReaProject*, bool) = nullptr;
     void (*main_OnCommand) (int, int) = nullptr;
+
+    // Relinking shadow items after a project reload (see ReaperCellSync).
+    int (*countTrackMediaItems) (MediaTrack*) = nullptr;
+    MediaItem* (*getTrackMediaItem) (MediaTrack*, int) = nullptr;
+    bool (*getSetMediaItemInfo_String) (MediaItem*, const char*, char*, bool) = nullptr;
+    double (*getMediaItemInfo_Value) (MediaItem*, const char*) = nullptr; ///< e.g. D_POSITION, in project seconds.
+    bool (*validatePtr2) (ReaProject*, void*, const char*) = nullptr;
+
+    // Record Performance (writing a take onto the timeline).
+    bool (*getSetMediaItemTakeInfo_String) (MediaItem_Take*, const char*, char*, bool) = nullptr;
+    void (*updateArrange)() = nullptr;
+
+    // Audio clips: REAPER's realtime time-stretch/pitch-shift engine.
+    IReaperPitchShift* (*reaperGetPitchShiftAPI) (int) = nullptr;
+
+    // Record Performance for audio clips: real audio items on the timeline.
+    MediaItem* (*addMediaItemToTrack) (MediaTrack*) = nullptr;
+    MediaItem_Take* (*addTakeToMediaItem) (MediaItem*) = nullptr;
+    PCM_source* (*pcm_Source_CreateFromFile) (const char*) = nullptr;
+    bool (*setMediaItemTake_Source) (MediaItem_Take*, PCM_source*) = nullptr;
+    bool (*setMediaItemInfo_Value) (MediaItem*, const char*, double) = nullptr;
+    bool (*setMediaItemTakeInfo_Value) (MediaItem_Take*, const char*, double) = nullptr;
 
     //==============================================================================
     /** Production use: populates every member from the resolved global REAPER API symbols. */

@@ -12,7 +12,7 @@ TEST_CASE ("UiEventQueue drains events in push order and then is empty", "[plugi
     q.pushSceneLaunch (5);
     q.pushTrackStop (1);
     q.pushClearClip (0, 1);
-    q.pushCreatePlaceholder (0, 2);
+    q.pushCreateBlank (0, 2);
     q.pushAddTrack();
     q.pushAddScene();
     q.pushPageTracks (8);
@@ -41,7 +41,7 @@ TEST_CASE ("UiEventQueue drains events in push order and then is empty", "[plugi
     REQUIRE (events[5].track == 0);
     REQUIRE (events[5].row == 1);
 
-    REQUIRE (events[6].type == UiEventQueue::Type::CreatePlaceholder);
+    REQUIRE (events[6].type == UiEventQueue::Type::CreateBlank);
     REQUIRE (events[6].row == 2);
 
     REQUIRE (events[7].type == UiEventQueue::Type::AddTrack);

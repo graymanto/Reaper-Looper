@@ -1,4 +1,6 @@
 #include "ClipCell.h"
+#include "../../core/model/MidiFileImport.h"
+#include "../../core/model/AudioClip.h"
 #include <cmath>
 
 namespace reaperlooper
@@ -175,9 +177,25 @@ void ClipCell::drawProgressSweep (juce::Graphics& g, float cx, float cy, float r
 
 void ClipCell::drawClipTypeIcon (juce::Graphics& g, float cx, float cy, float size) const
 {
-    // Every clip is a MidiClip for now (Phase 6 adds audio clips) - a
-    // simple staggered note-bar glyph rather than per-type icon dispatch.
     g.setColour (juce::Colours::white.withAlpha (0.70f));
+
+    if (state_.isAudio)
+    {
+        // Audio: a small waveform of vertical bars.
+        constexpr float heights[7] = { 0.35f, 0.7f, 1.0f, 0.55f, 0.85f, 0.45f, 0.25f };
+        const float barW = size * 0.09f;
+        const float step = size * 0.15f;
+        float x = cx - step * 3.0f - barW * 0.5f;
+        for (const float h : heights)
+        {
+            const float bh = size * 0.8f * h;
+            g.fillRoundedRectangle (x, cy - bh * 0.5f, barW, bh, barW * 0.5f);
+            x += step;
+        }
+        return;
+    }
+
+    // MIDI: a staggered note-bar glyph.
     constexpr float widths[4] = { 0.6f, 0.9f, 0.45f, 0.75f };
     const float barH = size * 0.10f;
     const float gap = size * 0.06f;
@@ -191,8 +209,11 @@ void ClipCell::drawClipTypeIcon (juce::Graphics& g, float cx, float cy, float si
 
 void ClipCell::mouseDown (const juce::MouseEvent& e)
 {
-    if (e.mods.isRightButtonDown())
-        return; // handled on mouseUp (delete)
+    if (e.mods.isPopupMenu())
+    {
+        showContextMenu();
+        return;
+    }
 
     pressed_ = true;
     repaint();
@@ -211,12 +232,8 @@ void ClipCell::mouseUp (const juce::MouseEvent& e)
     pressed_ = false;
     repaint();
 
-    if (e.mods.isRightButtonDown())
-    {
-        if (state_.hasClip && cbs_.onDelete)
-            cbs_.onDelete (track_, row_);
-        return;
-    }
+    if (e.mods.isPopupMenu())
+        return; // the menu was shown on mouseDown
 
     if (state_.hasClip && cbs_.onRelease)
         cbs_.onRelease (track_, row_);
@@ -226,8 +243,8 @@ void ClipCell::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (! state_.hasClip)
     {
-        if (cbs_.onCreatePlaceholder)
-            cbs_.onCreatePlaceholder (track_, row_);
+        if (cbs_.onCreateBlank)
+            cbs_.onCreateBlank (track_, row_);
         return;
     }
 
@@ -240,6 +257,57 @@ void ClipCell::mouseDoubleClick (const juce::MouseEvent& e)
     {
         cbs_.onEdit (track_, row_);
     }
+}
+
+void ClipCell::showContextMenu()
+{
+    enum { NewBlank = 1, Import, Edit, Delete };
+
+    juce::PopupMenu menu;
+    if (state_.hasClip)
+    {
+        menu.addItem (Edit, "Edit");
+        menu.addItem (Import, "Replace with file...");
+        menu.addSeparator();
+        menu.addItem (Delete, "Delete");
+    }
+    else
+    {
+        menu.addItem (NewBlank, "New blank clip");
+        menu.addItem (Import, "Import MIDI or audio file...");
+    }
+
+    // Track/row are captured now: the cell may be re-pointed (paging)
+    // before the user picks an item.
+    const int t = track_, r = row_;
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
+                        [cbs = cbs_, t, r] (int choice)
+                        {
+                            switch (choice)
+                            {
+                                case NewBlank: if (cbs.onCreateBlank) cbs.onCreateBlank (t, r); break;
+                                case Import:   if (cbs.onImportFile) cbs.onImportFile (t, r); break;
+                                case Edit:     if (cbs.onEdit) cbs.onEdit (t, r); break;
+                                case Delete:   if (cbs.onDelete) cbs.onDelete (t, r); break;
+                                default: break;
+                            }
+                        });
+}
+
+bool ClipCell::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return files.size() == 1 && (MidiFileImport::isMidiFile (files[0]) || AudioClip::isSupportedFileName (files[0]));
+}
+
+void ClipCell::fileDragEnter (const juce::StringArray&, int, int) { hovered_ = true; repaint(); }
+void ClipCell::fileDragExit (const juce::StringArray&) { hovered_ = false; repaint(); }
+
+void ClipCell::filesDropped (const juce::StringArray& files, int, int)
+{
+    hovered_ = false;
+    repaint();
+    if (files.size() == 1 && cbs_.onFileDropped)
+        cbs_.onFileDropped (track_, row_, files[0]);
 }
 
 void ClipCell::mouseEnter (const juce::MouseEvent&) { hovered_ = true; repaint(); }

@@ -16,7 +16,7 @@ namespace reaperlooper
  * dual-mode cell editing: double-clicking an occupied cell opens either
  * the built-in PianoRollEditor or hands off to REAPER's own MIDI editor,
  * depending on the TransportBar's "Built-in editor"/"Edit in REAPER"
- * setting (cellEditorMode_ - a plain UI-thread field, not persisted yet).
+ * setting (held by the processor, saved with the project).
  *
  * Every Session-mutating interaction is pushed into the processor's
  * UiEventQueue or ClipEditCommitQueue (never applied directly here - see
@@ -46,13 +46,21 @@ private:
     void openPianoRollFor (int track, int row);
     void openInReaper (int track, int row);
     void syncFromReaper (int track, int row);
+    void editCell (int track, int row);
+    void createBlankAndEdit (int track, int row);
+    void chooseFileFor (int track, int row);
+    void importFile (int track, int row, const juce::File& file);
+    void importMidiFile (int track, int row, const juce::File& file);
+    void importAudioFile (int track, int row, const juce::File& file);
+    void openAudioClipSettings (int track, int row);
+    double currentBarLength() const;
 
     ReaperLooperProcessor& processor_;
     ReaperLooperLookAndFeel lookAndFeel_;
-    CellEditorMode cellEditorMode_ { CellEditorMode::BuiltIn };
 
     TransportBar transportBar_;
     GridView gridView_;
+    std::unique_ptr<juce::FileChooser> fileChooser_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReaperLooperEditor)
 };

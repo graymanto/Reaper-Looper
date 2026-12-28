@@ -57,4 +57,12 @@ struct FollowAction
     float chance { 1.0f };     ///< 0-1. Probability the action fires at all; otherwise the clip just keeps looping.
 };
 
+/**
+ * How double-clicking a clip edits it (Phase 5's dual mode): the built-in
+ * piano roll, or REAPER's own MIDI editor via a shadow item (see
+ * ReaperCellSync). A global, per-plugin-instance setting, saved with the
+ * project (see PluginState).
+ */
+enum class CellEditorMode { BuiltIn, ReaperNative };
+
 } // namespace reaperlooper

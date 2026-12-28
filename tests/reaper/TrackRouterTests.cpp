@@ -4,7 +4,7 @@
 
 using namespace reaperlooper;
 
-TEST_CASE ("routeColumnToTrack creates a MIDI-only send filtered to the given channel", "[reaper][trackrouter]")
+TEST_CASE ("routeColumnToTrack creates a send filtered to the column's MIDI channel, carrying its audio pair", "[reaper][trackrouter]")
 {
     FakeReaper::reset();
     auto* src = FakeReaper::world().addTrack ("Looper");
@@ -16,8 +16,9 @@ TEST_CASE ("routeColumnToTrack creates a MIDI-only send filtered to the given ch
     REQUIRE (idx == 0);
     REQUIRE (src->sends.size() == 1);
     REQUIRE (src->sends[0].dest == FakeReaper::toHandle (dest));
-    REQUIRE (src->sends[0].srcChan == Catch::Approx (-1.0)); // audio portion disabled
+    REQUIRE (src->sends[0].srcChan == Catch::Approx (6.0)); // column 3's stereo pair: channels 7/8 (index 6)
     REQUIRE (src->sends[0].midiFlags == 3);
+    REQUIRE (src->numChannels == TrackRouter::kAudioChannelsNeeded); // widened to hold every column's pair
     REQUIRE (FakeReaper::world().undoBeginCount == 1);
     REQUIRE (FakeReaper::world().undoEndCount == 1);
 }

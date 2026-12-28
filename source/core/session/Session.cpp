@@ -13,6 +13,8 @@ void Session::prepare (double sampleRate)
 int Session::addTrack()
 {
     auto track = std::make_unique<Track>();
+    if (stretcherFactory_)
+        track->setStretcher (stretcherFactory_());
     track->prepare (sampleRate_);
     track->setDefaultQuantize (globalDefaultQuantize_);
     track->ensureRowCount (getNumRows());
@@ -52,8 +54,17 @@ void Session::stopAll (const HostTransportState& transport)
         t->queueStopAll (transport);
 }
 
+void Session::setStretcherFactory (std::function<std::unique_ptr<AudioStretcher>()> factory)
+{
+    stretcherFactory_ = std::move (factory);
+    if (stretcherFactory_)
+        for (auto& t : tracks_)
+            t->setStretcher (stretcherFactory_());
+}
+
 void Session::processBlock (std::vector<juce::MidiBuffer>& trackOutputs, int numSamples,
-                             const HostTransportState& transport, const juce::MidiBuffer& liveInput)
+                             const HostTransportState& transport, const juce::MidiBuffer& liveInput,
+                             juce::AudioBuffer<float>* const* trackAudio, int numTrackAudio)
 {
     if (trackOutputs.size() != tracks_.size())
         trackOutputs.resize (tracks_.size());
@@ -63,7 +74,8 @@ void Session::processBlock (std::vector<juce::MidiBuffer>& trackOutputs, int num
     for (size_t i = 0; i < tracks_.size(); ++i)
     {
         tracks_[i]->feedLiveInput (liveInput, transport.positionQuarterNotes, beatsPerSample);
-        tracks_[i]->processBlock (trackOutputs[i], numSamples, transport);
+        auto* audio = (trackAudio != nullptr && static_cast<int> (i) < numTrackAudio) ? trackAudio[i] : nullptr;
+        tracks_[i]->processBlock (trackOutputs[i], numSamples, transport, audio);
     }
 }
 

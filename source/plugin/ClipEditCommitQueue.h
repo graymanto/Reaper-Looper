@@ -1,6 +1,9 @@
 #pragma once
 
 #include "../core/model/MidiNote.h"
+#include "../core/model/Clip.h"
+#include <memory>
+#include <optional>
 #include <juce_core/juce_core.h>
 #include <vector>
 
@@ -14,6 +17,13 @@ struct ClipEditCommit
     int row { -1 };
     std::vector<MidiNote> notes;
     double lengthBeats { 4.0 };
+    juce::String name; ///< If non-empty, also renames the clip (e.g. from an imported file's name).
+
+    /** If set, replaces the cell with this clip outright (e.g. an imported audio clip); notes/length are ignored. */
+    std::unique_ptr<Clip> newClip;
+
+    /** If set (and the cell holds an audio clip), changes its original tempo and loop length instead of notes. */
+    std::optional<std::pair<double, double>> audioTempoAndLength;
 };
 
 /**

@@ -33,6 +33,17 @@ TransportBar::TransportBar (Callbacks cbs) : cbs_ (std::move (cbs))
     recordButton_.onClick = [this] { if (cbs_.onToggleRecord) cbs_.onToggleRecord(); };
     addAndMakeVisible (recordButton_);
 
+    recordGridButton_.setClickingTogglesState (true);
+    recordGridButton_.setColour (juce::TextButton::buttonOnColourId, Theme::recordRed);
+    recordGridButton_.setTooltip ("Record to timeline: while armed and REAPER is playing, every clip the grid plays "
+                                  "is written as a MIDI item on its column's routed track when you stop.");
+    recordGridButton_.onClick = [this]
+    {
+        if (cbs_.onRecordPerformanceToggled)
+            cbs_.onRecordPerformanceToggled (recordGridButton_.getToggleState());
+    };
+    addAndMakeVisible (recordGridButton_);
+
     for (const auto& [name, q] : kQuantizeChoices)
         quantizeCombo_.addItem (name, static_cast<int> (q) + 1); // +1: JUCE item ids must be > 0, None == 0
     quantizeCombo_.setSelectedId (static_cast<int> (LaunchQuantize::OneBar) + 1, juce::dontSendNotification);
@@ -74,7 +85,26 @@ void TransportBar::refresh (const HostTransportState& transport, const juce::Str
 
     recordButton_.setToggleState (transport.isRecording, juce::dontSendNotification);
 
-    statusLabel_.setText (reaperStatus + "   " + hardwareStatus, juce::dontSendNotification);
+    juce::String status = reaperStatus + "   " + hardwareStatus;
+    if (performanceStatus_.isNotEmpty())
+        status = performanceStatus_ + "   " + status;
+    statusLabel_.setText (status, juce::dontSendNotification);
+}
+
+void TransportBar::showPerformanceState (bool armed, bool capturing, const juce::String& lastResult)
+{
+    recordGridButton_.setToggleState (armed, juce::dontSendNotification);
+    // Armed but waiting for play: dimmed red. Actually capturing: full red.
+    recordGridButton_.setColour (juce::TextButton::buttonOnColourId,
+                                 capturing ? Theme::recordRed : Theme::recordRed.withAlpha (0.45f));
+    recordGridButton_.setButtonText (capturing ? "REC GRID *" : "REC GRID");
+    performanceStatus_ = capturing ? juce::String ("Recording grid...") : lastResult;
+}
+
+void TransportBar::showSettings (LaunchQuantize globalQuantize, CellEditorMode editorMode)
+{
+    quantizeCombo_.setSelectedId (static_cast<int> (globalQuantize) + 1, juce::dontSendNotification);
+    cellEditorModeCombo_.setSelectedId (static_cast<int> (editorMode) + 1, juce::dontSendNotification);
 }
 
 void TransportBar::resized()
@@ -84,6 +114,8 @@ void TransportBar::resized()
     bpmLabel_.setBounds (bounds.removeFromLeft (100));
     bounds.removeFromLeft (8);
     recordButton_.setBounds (bounds.removeFromLeft (56));
+    bounds.removeFromLeft (4);
+    recordGridButton_.setBounds (bounds.removeFromLeft (84));
     bounds.removeFromLeft (8);
     quantizeCombo_.setBounds (bounds.removeFromLeft (140));
     bounds.removeFromLeft (8);

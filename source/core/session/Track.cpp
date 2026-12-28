@@ -38,6 +38,16 @@ void Track::setClip (int row, std::unique_ptr<Clip> clip)
     cells_[static_cast<size_t> (row)] = std::move (clip);
 }
 
+void Track::flushNotesIfActive (int row, juce::MidiBuffer& output, int sampleOffset) const
+{
+    if (row != activeSlot_ || row < 0)
+        return;
+    // Note-offs only (CC 123), not all-sound-off: editing a playing clip
+    // shouldn't also cut the instrument's release/reverb tails.
+    for (int ch = 1; ch <= 16; ++ch)
+        output.addEvent (juce::MidiMessage::allNotesOff (ch), sampleOffset);
+}
+
 void Track::clearClip (int row)
 {
     if (row < 0 || row >= static_cast<int> (cells_.size()))
@@ -142,14 +152,12 @@ void Track::handlePadDown (int row, const HostTransportState& transport, juce::M
 
 void Track::handlePadUp (int row, const HostTransportState& transport, juce::MidiBuffer& immediateOutput)
 {
-    juce::ignoreUnused (transport);
-
     auto* clip = getClip (row);
     if (clip == nullptr)
         return;
 
     if (clip->getLaunchMode() == LaunchMode::Gate && row == activeSlot_)
-        resolveStopNow (&immediateOutput, 0);
+        resolveStopNow (&immediateOutput, 0, transport.positionQuarterNotes);
     else if (clip->getLaunchMode() == LaunchMode::Repeat)
         repeating_ = false;
 }
@@ -194,7 +202,7 @@ void Track::resolveQueuedBoundaryNow (const HostTransportState& transport, doubl
 
     if (stopQueued_)
     {
-        resolveStopNow (&output, sampleOffset);
+        resolveStopNow (&output, sampleOffset, resolvedBeat);
         return;
     }
 
@@ -224,6 +232,10 @@ void Track::resolveLaunchNow (int row, double resolvedBeat, const HostTransportS
 
     if (activeSlot_ >= 0 && output != nullptr)
         emitAllNotesOff (*output, sampleOffset); // covers both "different clip takes over" and "relaunch cuts ringing notes"
+
+    if (! sameClipRelaunch)
+        activeSinceBeat_ = resolvedBeat;
+    stretcher_->stop(); // new start position either way
 
     activeSlot_ = row;
     queuedSlot_ = -1;
@@ -256,10 +268,14 @@ void Track::resolveLaunchNow (int row, double resolvedBeat, const HostTransportS
     }
 }
 
-void Track::resolveStopNow (juce::MidiBuffer* output, int sampleOffset)
+void Track::resolveStopNow (juce::MidiBuffer* output, int sampleOffset, double stopBeat)
 {
     if (activeSlot_ >= 0 && output != nullptr)
         emitAllNotesOff (*output, sampleOffset);
+
+    if (activeSlot_ >= 0)
+        lastStopBeat_ = stopBeat;
+    stretcher_->stop();
 
     activeSlot_ = -1;
     queuedSlot_ = -1;
@@ -382,7 +398,7 @@ void Track::checkFollowAction (const HostTransportState& transport, juce::MidiBu
 //==============================================================================
 // Processing
 
-void Track::collectActiveClip (juce::MidiBuffer& output, int sampleOffset, int numSamplesForSegment,
+void Track::collectActiveClip (juce::MidiBuffer& output, juce::AudioBuffer<float>* audioOut, int sampleOffset, int numSamplesForSegment,
                                 double segmentStartBeat, double beatsPerSample)
 {
     if (activeSlot_ < 0 || muted_ || numSamplesForSegment <= 0)
@@ -401,14 +417,18 @@ void Track::collectActiveClip (juce::MidiBuffer& output, int sampleOffset, int n
     {
         ctx.sampleOffset += sampleOffset;
         clip->collectMidi (output, ctx);
+        if (audioOut != nullptr)
+            clip->renderAudio (*stretcher_, *audioOut, ctx);
         samplesCovered += ctx.numSamples;
     }
 
     if (! clip->isLooping() && samplesCovered < numSamplesForSegment)
-        resolveStopNow (&output, sampleOffset + samplesCovered); // one-shot clip reached its end mid-segment.
+        resolveStopNow (&output, sampleOffset + samplesCovered, // one-shot clip reached its end mid-segment.
+                        segmentStartBeat + static_cast<double> (samplesCovered) * beatsPerSample);
 }
 
-void Track::processBlock (juce::MidiBuffer& output, int numSamples, const HostTransportState& transport)
+void Track::processBlock (juce::MidiBuffer& output, int numSamples, const HostTransportState& transport,
+                          juce::AudioBuffer<float>* audioOut)
 {
     if (sampleRate_ <= 0.0 || numSamples <= 0 || ! transport.isPlaying)
         return;
@@ -430,7 +450,7 @@ void Track::processBlock (juce::MidiBuffer& output, int numSamples, const HostTr
     }
 
     if (splitSample > 0)
-        collectActiveClip (output, 0, splitSample, blockStartBeat, beatsPerSample);
+        collectActiveClip (output, audioOut, 0, splitSample, blockStartBeat, beatsPerSample);
 
     if (hasSplit)
     {
@@ -438,7 +458,7 @@ void Track::processBlock (juce::MidiBuffer& output, int numSamples, const HostTr
 
         const int remaining = numSamples - splitSample;
         if (remaining > 0)
-            collectActiveClip (output, splitSample, remaining, blockStartBeat + static_cast<double> (splitSample) * beatsPerSample,
+            collectActiveClip (output, audioOut, splitSample, remaining, blockStartBeat + static_cast<double> (splitSample) * beatsPerSample,
                                 beatsPerSample);
     }
 }

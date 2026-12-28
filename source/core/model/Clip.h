@@ -8,6 +8,8 @@
 namespace reaperlooper
 {
 
+class AudioStretcher;
+
 /**
  * Explicit timing context for one contiguous, non-wrapping segment of a
  * clip's own loop.
@@ -79,6 +81,12 @@ public:
      * [0, getLengthBeats()].
      */
     virtual void collectMidi (juce::MidiBuffer& output, const ClipBlockContext& ctx) const = 0;
+
+    /** Audio counterpart of collectMidi(), for the same segment: ADDS into `out` (2 channels). MIDI clips produce none. */
+    virtual void renderAudio (AudioStretcher& stretcher, juce::AudioBuffer<float>& out, const ClipBlockContext& ctx) const
+    {
+        juce::ignoreUnused (stretcher, out, ctx);
+    }
 
     //==============================================================================
     virtual juce::ValueTree toValueTree() const;

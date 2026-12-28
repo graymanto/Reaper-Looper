@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Track.h"
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -71,7 +72,11 @@ public:
      * on/off into those calls rather than routing them through here).
      */
     void processBlock (std::vector<juce::MidiBuffer>& trackOutputs, int numSamples,
-                        const HostTransportState& transport, const juce::MidiBuffer& liveInput);
+                        const HostTransportState& transport, const juce::MidiBuffer& liveInput,
+                        juce::AudioBuffer<float>* const* trackAudio = nullptr, int numTrackAudio = 0);
+
+    /** How each track renders audio clips. Applied to existing tracks now and to every track added later. Not while processing. */
+    void setStretcherFactory (std::function<std::unique_ptr<AudioStretcher>()> factory);
 
     //==============================================================================
     juce::ValueTree toValueTree() const;
@@ -79,6 +84,7 @@ public:
 
 private:
     std::vector<std::unique_ptr<Track>> tracks_;
+    std::function<std::unique_ptr<AudioStretcher>()> stretcherFactory_;
     std::vector<juce::String> sceneNames_;
     double sampleRate_ { 44100.0 };
     LaunchQuantize globalDefaultQuantize_ { LaunchQuantize::OneBar };

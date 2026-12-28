@@ -3,6 +3,11 @@
 #include "reaper/TrackRouter.h"
 #include "reaper/TransportBridge.h"
 #include "core/model/MidiClip.h"
+#include "core/engine/MidiOutputMerger.h"
+#include "core/model/MidiFileImport.h"
+#include "core/model/AudioClip.h"
+#include "core/model/AudioTempoGuess.h"
+#include "AudioFileLoader.h"
 #include "ui/pianoroll/PianoRollEditor.h"
 
 namespace reaperlooper
@@ -23,16 +28,19 @@ ReaperLooperEditor::ReaperLooperEditor (ReaperLooperProcessor& p)
           // scope. Queued rather than called directly for the same reason
           // every other Session mutation is - see UiEventQueue's doc comment.
           [this] (LaunchQuantize q) { processor_.getUiEventQueue().pushSetGlobalQuantize (q); },
-          [this] (CellEditorMode m) { cellEditorMode_ = m; }
+          [this] (CellEditorMode m) { processor_.setCellEditorMode (m); },
+          [this] (bool armed) { processor_.setPerformanceArmed (armed); }
       }),
       gridView_ ({
           [this] (int t, int r) { processor_.getUiEventQueue().pushPadDown (t, r); },
           [this] (int t, int r) { processor_.getUiEventQueue().pushPadDownImmediate (t, r); },
           [this] (int t, int r) { processor_.getUiEventQueue().pushPadUp (t, r); },
-          [this] (int t, int r) { processor_.getUiEventQueue().pushCreatePlaceholder (t, r); },
+          [this] (int t, int r) { createBlankAndEdit (t, r); },
+          [this] (int t, int r) { chooseFileFor (t, r); },
+          [this] (int t, int r, juce::String path) { importFile (t, r, juce::File (path)); },
           [this] (int t, int r) { processor_.getUiEventQueue().pushClearClip (t, r); },
-          [this] (int t, int r) { cellEditorMode_ == CellEditorMode::BuiltIn ? openPianoRollFor (t, r) : openInReaper (t, r); },
-          [this] (int t, int r) { if (cellEditorMode_ == CellEditorMode::ReaperNative) syncFromReaper (t, r); },
+          [this] (int t, int r) { editCell (t, r); },
+          [this] (int t, int r) { if (processor_.getCellEditorMode() == CellEditorMode::ReaperNative) syncFromReaper (t, r); },
           [this] (int r) { processor_.getUiEventQueue().pushSceneLaunch (r); },
           [this] (int t) { processor_.getUiEventQueue().pushTrackStop (t); },
           [this] { processor_.getUiEventQueue().pushAddTrack(); },
@@ -54,13 +62,15 @@ ReaperLooperEditor::ReaperLooperEditor (ReaperLooperProcessor& p)
               if (oldDest != nullptr && oldDest != newDest)
                   TrackRouter::unroute (f, proj, hostTrack, oldDest);
               if (newDest != nullptr)
-                  TrackRouter::routeColumnToTrack (f, proj, hostTrack, newDest, t + 1);
+                  TrackRouter::routeColumnToTrack (f, proj, hostTrack, newDest, MidiOutputMerger::channelForColumn (t));
+              processor_.refreshRoutedColumns(); // move the column's audio off the main mix right away
           },
           [this] (int delta) { processor_.getUiEventQueue().pushPageTracks (delta); },
           [this] (int delta) { processor_.getUiEventQueue().pushPageRows (delta); }
       })
 {
     setLookAndFeel (&lookAndFeel_);
+    transportBar_.showSettings (processor_.getSession().getGlobalDefaultQuantize(), processor_.getCellEditorMode());
 
     addAndMakeVisible (transportBar_);
     addAndMakeVisible (gridView_);
@@ -96,6 +106,8 @@ void ReaperLooperEditor::timerCallback()
     const auto& api = processor_.getReaperApi();
     const auto transport = processor_.getLastTransportState();
 
+    transportBar_.showPerformanceState (processor_.isPerformanceArmed(), processor_.isCapturingPerformance(),
+                                        processor_.getLastPerformanceResult());
     transportBar_.refresh (transport, buildReaperStatusText(), buildHardwareStatusText());
 
     // LED feedback for the hardware controller - message thread, matching
@@ -104,11 +116,20 @@ void ReaperLooperEditor::timerCallback()
     processor_.getLaunchpadController().sendLedUpdates (processor_.getSession(), processor_.getViewport());
 
     std::vector<TrackRegistry::TrackInfo> reaperTracks;
+    std::vector<MediaTrack*> columnDestinations (static_cast<size_t> (processor_.getSession().getNumTracks()), nullptr);
     if (api.isConnected())
+    {
         reaperTracks = TrackRegistry::listTracks (api.getFunctions(), api.getHostProject());
+        // Routing lives in REAPER's sends, so read it back from there:
+        // correct after a reload, after paging, and after edits made in
+        // REAPER's own routing window.
+        for (size_t i = 0; i < columnDestinations.size(); ++i)
+            columnDestinations[i] = TrackRouter::destinationForChannel (api.getFunctions(), api.getHostTrack(),
+                                                                       MidiOutputMerger::channelForColumn (static_cast<int> (i)));
+    }
 
     gridView_.refresh (processor_.getSession(), processor_.getViewport(), transport.barLengthQuarterNotes,
-                       reaperTracks, api.getHostTrack(), transport.positionQuarterNotes);
+                       reaperTracks, api.getHostTrack(), transport.positionQuarterNotes, columnDestinations);
 }
 
 juce::String ReaperLooperEditor::buildReaperStatusText() const
@@ -128,11 +149,13 @@ std::pair<std::vector<MidiNote>, double> ReaperLooperEditor::fetchNotesAndLength
     // is the actual safety boundary here, not just a style preference.
     const auto& session = processor_.getSession();
     if (track < 0 || track >= session.getNumTracks())
-        return { {}, 4.0 };
+        return { {}, currentBarLength() };
 
+    // Empty cell (e.g. a blank clip whose creation the audio thread hasn't
+    // applied yet): edit an empty one-bar clip.
     const auto* clip = session.getTrack (track).getClip (row);
     if (clip == nullptr)
-        return { {}, 4.0 };
+        return { {}, currentBarLength() };
 
     if (const auto* midiClip = dynamic_cast<const MidiClip*> (clip))
         return { midiClip->getNotes(), midiClip->getLengthBeats() };
@@ -187,6 +210,7 @@ void ReaperLooperEditor::openInReaper (int track, int row)
 
     const auto [notes, lengthBeats] = fetchNotesAndLength (track, row);
     auto& sync = processor_.getReaperCellSync();
+    sync.relinkOnce (api.getFunctions(), api.getHostProject());
     sync.syncNotesToItem (api.getFunctions(), api.getHostProject(), track, row, notes, lengthBeats);
     sync.openNativeEditor (api.getFunctions(), api.getHostProject(), track, row);
 }
@@ -198,10 +222,11 @@ void ReaperLooperEditor::syncFromReaper (int track, int row)
         return;
 
     auto& sync = processor_.getReaperCellSync();
-    if (! sync.hasItem (track, row))
+    sync.relinkOnce (api.getFunctions(), api.getHostProject());
+    if (! sync.hasItem (api.getFunctions(), api.getHostProject(), track, row))
         return;
 
-    auto notes = sync.readNotesFromItem (api.getFunctions(), track, row);
+    auto notes = sync.readNotesFromItem (api.getFunctions(), api.getHostProject(), track, row);
     const auto [existingNotes, lengthBeats] = fetchNotesAndLength (track, row);
     juce::ignoreUnused (existingNotes);
 
@@ -210,6 +235,149 @@ void ReaperLooperEditor::syncFromReaper (int track, int row)
     commit.row = row;
     commit.notes = std::move (notes);
     commit.lengthBeats = lengthBeats;
+    processor_.getClipEditCommitQueue().push (std::move (commit));
+}
+
+double ReaperLooperEditor::currentBarLength() const
+{
+    const double bar = processor_.getLastTransportState().barLengthQuarterNotes;
+    return bar > 0.0 ? bar : 4.0;
+}
+
+void ReaperLooperEditor::editCell (int track, int row)
+{
+    const auto& session = processor_.getSession();
+    if (track >= 0 && track < session.getNumTracks()
+        && dynamic_cast<const AudioClip*> (session.getTrack (track).getClip (row)) != nullptr)
+    {
+        openAudioClipSettings (track, row); // no note editor for audio
+        return;
+    }
+
+    if (processor_.getCellEditorMode() == CellEditorMode::BuiltIn)
+        openPianoRollFor (track, row);
+    else
+        openInReaper (track, row);
+}
+
+void ReaperLooperEditor::createBlankAndEdit (int track, int row)
+{
+    processor_.getUiEventQueue().pushCreateBlank (track, row);
+    editCell (track, row);
+}
+
+void ReaperLooperEditor::chooseFileFor (int track, int row)
+{
+    fileChooser_ = std::make_unique<juce::FileChooser> ("Import MIDI or audio file",
+                                                        juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+                                                        "*.mid;*.midi;*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+    fileChooser_->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                               [safeThis = juce::Component::SafePointer<ReaperLooperEditor> (this), track, row] (const juce::FileChooser& fc)
+                               {
+                                   if (safeThis == nullptr)
+                                       return;
+                                   const auto file = fc.getResult();
+                                   if (file.existsAsFile())
+                                       safeThis->importFile (track, row, file);
+                               });
+}
+
+void ReaperLooperEditor::importFile (int track, int row, const juce::File& file)
+{
+    if (AudioClip::isSupportedFileName (file.getFullPathName()))
+        importAudioFile (track, row, file);
+    else
+        importMidiFile (track, row, file);
+}
+
+void ReaperLooperEditor::importAudioFile (int track, int row, const juce::File& file)
+{
+    juce::String error;
+    auto loaded = AudioFileLoader::load (file, processor_.getSampleRate(), &error);
+    if (! loaded.has_value())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't import audio file",
+                                                file.getFileName() + ": " + error);
+        return;
+    }
+
+    const auto transport = processor_.getLastTransportState();
+    const auto tempo = AudioTempoGuess::guess (loaded->durationSeconds, loaded->metadataBpm, file.getFileName(),
+                                               transport.bpm, currentBarLength());
+
+    auto clip = std::make_unique<AudioClip>();
+    clip->setFilePath (file.getFullPathName());
+    clip->setName (file.getFileNameWithoutExtension());
+    clip->setOriginalBpm (tempo.originalBpm);
+    clip->setLengthBeats (tempo.lengthBeats);
+    clip->setSample (std::move (loaded->sample));
+
+    ClipEditCommit commit;
+    commit.track = track;
+    commit.row = row;
+    commit.newClip = std::move (clip);
+    processor_.getClipEditCommitQueue().push (std::move (commit));
+}
+
+void ReaperLooperEditor::openAudioClipSettings (int track, int row)
+{
+    const auto* clip = dynamic_cast<const AudioClip*> (processor_.getSession().getTrack (track).getClip (row));
+    if (clip == nullptr)
+        return;
+
+    auto* w = new juce::AlertWindow ("Audio clip: " + clip->getName(),
+                                     "The tempo the file was made at, and how many beats it loops over.",
+                                     juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor ("bpm", juce::String (clip->getOriginalBpm(), 2), "Original tempo (BPM)");
+    w->addTextEditor ("beats", juce::String (clip->getLengthBeats(), 2), "Loop length (beats)");
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    w->enterModalState (true, juce::ModalCallbackFunction::create (
+        [this, w, track, row, safeThis = juce::Component::SafePointer<ReaperLooperEditor> (this)] (int result)
+        {
+            if (result != 1 || safeThis == nullptr)
+                return;
+            const double bpm = w->getTextEditorContents ("bpm").getDoubleValue();
+            const double beats = w->getTextEditorContents ("beats").getDoubleValue();
+            if (bpm <= 0.0 || beats <= 0.0)
+                return;
+
+            ClipEditCommit commit;
+            commit.track = track;
+            commit.row = row;
+            commit.audioTempoAndLength = std::make_pair (bpm, beats);
+            processor_.getClipEditCommitQueue().push (std::move (commit));
+        }), true);
+}
+
+void ReaperLooperEditor::importMidiFile (int track, int row, const juce::File& file)
+{
+    auto result = MidiFileImport::fromFile (file, currentBarLength());
+    if (! result.has_value())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't import MIDI file",
+                                                file.getFileName() + " isn't a readable, beat-timed MIDI file.");
+        return;
+    }
+
+    // Keep a REAPER-native cell's shadow item in step, so a later "pull
+    // edits from REAPER" doesn't bring back the pre-import notes.
+    const auto& api = processor_.getReaperApi();
+    if (api.isConnected())
+    {
+        auto& sync = processor_.getReaperCellSync();
+        sync.relinkOnce (api.getFunctions(), api.getHostProject());
+        if (sync.hasItem (api.getFunctions(), api.getHostProject(), track, row))
+            sync.syncNotesToItem (api.getFunctions(), api.getHostProject(), track, row, result->notes, result->lengthBeats);
+    }
+
+    ClipEditCommit commit;
+    commit.track = track;
+    commit.row = row;
+    commit.notes = std::move (result->notes);
+    commit.lengthBeats = result->lengthBeats;
+    commit.name = file.getFileNameWithoutExtension();
     processor_.getClipEditCommitQueue().push (std::move (commit));
 }
 

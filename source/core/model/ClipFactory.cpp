@@ -1,5 +1,6 @@
 #include "ClipFactory.h"
 #include "MidiClip.h"
+#include "AudioClip.h"
 
 namespace reaperlooper::ClipFactory
 {
@@ -9,7 +10,8 @@ std::unique_ptr<Clip> createDefault (const juce::String& typeId)
     if (typeId == "Midi")
         return std::make_unique<MidiClip>();
 
-    // Audio clips (Phase 6) will be added here.
+    if (typeId == "Audio")
+        return std::make_unique<AudioClip>();
     return nullptr;
 }
 

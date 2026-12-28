@@ -14,8 +14,8 @@ TEST_CASE ("ClipEditCommitQueue drains commits in push order with their notes in
     ClipEditCommit b;
     b.track = 2; b.row = 3; b.lengthBeats = 8.0;
 
-    q.push (a);
-    q.push (b);
+    q.push (std::move (a));
+    q.push (std::move (b));
 
     const auto drained = q.drain();
     REQUIRE (drained.size() == 2);

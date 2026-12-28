@@ -90,7 +90,7 @@ TEST_CASE ("readNotesFromItem round-trips exactly what was synced", "[reaper][ce
     const auto original = twoNotes();
     sync.syncNotesToItem (f, nullptr, 2, 5, original, 4.0);
 
-    const auto readBack = sync.readNotesFromItem (f, 2, 5);
+    const auto readBack = sync.readNotesFromItem (f, nullptr, 2, 5);
     REQUIRE (readBack.size() == 2);
     REQUIRE (readBack[0].pitch == original[0].pitch);
     REQUIRE (readBack[0].startBeat == Catch::Approx (original[0].startBeat));
@@ -103,7 +103,7 @@ TEST_CASE ("readNotesFromItem returns empty for a cell that has never been synce
 {
     FakeReaper::reset();
     ReaperCellSync sync;
-    REQUIRE (sync.readNotesFromItem (FakeReaper::makeFunctions(), 0, 0).empty());
+    REQUIRE (sync.readNotesFromItem (FakeReaper::makeFunctions(), nullptr, 0, 0).empty());
 }
 
 TEST_CASE ("openNativeEditor selects the cell's item and invokes the open-MIDI-editor action", "[reaper][cellsync]")
@@ -138,10 +138,10 @@ TEST_CASE ("hasItem reflects whether a cell has been synced", "[reaper][cellsync
     ReaperCellSync sync;
     const auto f = FakeReaper::makeFunctions();
 
-    REQUIRE_FALSE (sync.hasItem (0, 0));
+    REQUIRE_FALSE (sync.hasItem (f, nullptr, 0, 0));
     sync.syncNotesToItem (f, nullptr, 0, 0, twoNotes(), 4.0);
-    REQUIRE (sync.hasItem (0, 0));
-    REQUIRE_FALSE (sync.hasItem (0, 1));
+    REQUIRE (sync.hasItem (f, nullptr, 0, 0));
+    REQUIRE_FALSE (sync.hasItem (f, nullptr, 0, 1));
 }
 
 TEST_CASE ("ReaperCellSync functions are safe no-ops when not connected to REAPER", "[reaper][cellsync]")
@@ -150,7 +150,75 @@ TEST_CASE ("ReaperCellSync functions are safe no-ops when not connected to REAPE
     const ReaperFunctions empty;
 
     REQUIRE (sync.syncNotesToItem (empty, nullptr, 0, 0, twoNotes(), 4.0) == nullptr);
-    REQUIRE (sync.readNotesFromItem (empty, 0, 0).empty());
+    REQUIRE (sync.readNotesFromItem (empty, nullptr, 0, 0).empty());
     sync.openNativeEditor (empty, nullptr, 0, 0); // just must not crash
     SUCCEED ("no crash");
+}
+
+TEST_CASE ("A fresh ReaperCellSync relinks items a previous instance created (project reload)", "[reaper][cellsync]")
+{
+    FakeReaper::reset();
+    const auto f = FakeReaper::makeFunctions();
+
+    {
+        ReaperCellSync before;
+        before.syncNotesToItem (f, nullptr, 1, 2, twoNotes(), 4.0);
+        before.syncNotesToItem (f, nullptr, 3, 0, twoNotes(), 4.0);
+    } // instance gone, items remain in the "project"
+
+    ReaperCellSync after;
+    REQUIRE_FALSE (after.hasItem (f, nullptr, 1, 2));
+
+    after.relinkOnce (f, nullptr);
+    REQUIRE (after.hasItem (f, nullptr, 1, 2));
+    REQUIRE (after.hasItem (f, nullptr, 3, 0));
+    REQUIRE_FALSE (after.hasItem (f, nullptr, 0, 0));
+    REQUIRE (after.readNotesFromItem (f, nullptr, 1, 2).size() == 2);
+
+    // Re-syncing a relinked cell replaces its item rather than orphaning it.
+    after.syncNotesToItem (f, nullptr, 1, 2, twoNotes(), 4.0);
+    REQUIRE (FakeReaper::world().items.size() == 2);
+}
+
+TEST_CASE ("relinkOnce removes duplicate items claiming the same cell", "[reaper][cellsync]")
+{
+    FakeReaper::reset();
+    const auto f = FakeReaper::makeFunctions();
+
+    ReaperCellSync a, b;
+    a.syncNotesToItem (f, nullptr, 0, 0, twoNotes(), 4.0);
+    b.syncNotesToItem (f, nullptr, 0, 0, twoNotes(), 4.0);
+    // b relinks before syncing, so it replaced a's item rather than adding a second one.
+    REQUIRE (FakeReaper::world().items.size() == 1);
+
+    // Force a genuine duplicate behind both instances' backs.
+    auto* shadow = FakeReaper::toHandle (FakeReaper::world().tracks[0].get());
+    auto* dup = FakeReaper::createNewMIDIItemInProj (shadow, 0.0, 4.0, nullptr);
+    char tag[] = "0:0";
+    FakeReaper::getSetMediaItemInfo_String (dup, "P_EXT:ReaperLooperCell", tag, true);
+    REQUIRE (FakeReaper::world().items.size() == 2);
+
+    ReaperCellSync c;
+    c.relinkOnce (f, nullptr);
+    REQUIRE (FakeReaper::world().items.size() == 1);
+    REQUIRE (c.hasItem (f, nullptr, 0, 0));
+}
+
+TEST_CASE ("An item deleted in REAPER reads as missing, not as a dangling pointer", "[reaper][cellsync]")
+{
+    FakeReaper::reset();
+    const auto f = FakeReaper::makeFunctions();
+    ReaperCellSync sync;
+
+    sync.syncNotesToItem (f, nullptr, 0, 0, twoNotes(), 4.0);
+    FakeReaper::world().items.clear(); // the user deleted it
+
+    REQUIRE_FALSE (sync.hasItem (f, nullptr, 0, 0));
+    REQUIRE (sync.readNotesFromItem (f, nullptr, 0, 0).empty());
+    sync.openNativeEditor (f, nullptr, 0, 0);
+    REQUIRE (FakeReaper::world().mainOnCommandCalls == 0);
+
+    // And re-syncing simply creates a new one.
+    sync.syncNotesToItem (f, nullptr, 0, 0, twoNotes(), 4.0);
+    REQUIRE (sync.hasItem (f, nullptr, 0, 0));
 }

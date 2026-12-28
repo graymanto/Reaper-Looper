@@ -31,6 +31,7 @@ ReaperFunctions ReaperFunctions::fromGlobalApi()
     f.getTrackNumSends = ::GetTrackNumSends;
     f.getSetTrackSendInfo = ::GetSetTrackSendInfo;
     f.setTrackSendInfo_Value = ::SetTrackSendInfo_Value;
+    f.getTrackSendInfo_Value = ::GetTrackSendInfo_Value;
 
     f.undo_beginBlock2 = ::Undo_BeginBlock2;
     f.undo_endBlock2 = ::Undo_EndBlock2;
@@ -47,6 +48,24 @@ ReaperFunctions ReaperFunctions::fromGlobalApi()
     f.setMediaItemSelected = ::SetMediaItemSelected;
     f.selectAllMediaItems = ::SelectAllMediaItems;
     f.main_OnCommand = ::Main_OnCommand;
+
+    f.countTrackMediaItems = ::CountTrackMediaItems;
+    f.getTrackMediaItem = ::GetTrackMediaItem;
+    f.getSetMediaItemInfo_String = ::GetSetMediaItemInfo_String;
+    f.getMediaItemInfo_Value = ::GetMediaItemInfo_Value;
+    f.validatePtr2 = ::ValidatePtr2;
+
+    f.getSetMediaItemTakeInfo_String = ::GetSetMediaItemTakeInfo_String;
+    f.updateArrange = ::UpdateArrange;
+
+    f.reaperGetPitchShiftAPI = ::ReaperGetPitchShiftAPI;
+
+    f.addMediaItemToTrack = ::AddMediaItemToTrack;
+    f.addTakeToMediaItem = ::AddTakeToMediaItem;
+    f.pcm_Source_CreateFromFile = ::PCM_Source_CreateFromFile;
+    f.setMediaItemTake_Source = ::SetMediaItemTake_Source;
+    f.setMediaItemInfo_Value = ::SetMediaItemInfo_Value;
+    f.setMediaItemTakeInfo_Value = ::SetMediaItemTakeInfo_Value;
 
     return f;
 }

@@ -26,6 +26,7 @@ class MediaItem;
 class MediaItem_Take;
 class TrackEnvelope;
 class PCM_source;
+class IReaperPitchShift; // full declaration: ReaperPitchShift.h
 
 // Tells reaper_plugin_functions.h not to #include the real reaper_plugin.h
 // (see the #ifndef _REAPER_PLUGIN_H_ guard near the top of that file).

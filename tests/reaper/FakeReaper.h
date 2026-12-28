@@ -3,6 +3,7 @@
 #include "reaper/ReaperFunctions.h"
 #include <juce_core/juce_core.h>
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -34,6 +35,7 @@ struct FakeTrack
     juce::String name;
     int customColour { 0 };   ///< Raw I_CUSTOMCOLOR value; 0 = unset.
     bool muted { false };     ///< B_MUTE.
+    int numChannels { 2 };    ///< I_NCHAN.
     std::vector<FakeSend> sends;
 };
 
@@ -52,7 +54,13 @@ struct FakeNote
 struct FakeTake
 {
     std::vector<FakeNote> notes;
+    juce::String name;
+    juce::String sourcePath;               ///< Set by setMediaItemTake_Source (audio takes).
+    std::map<juce::String, double> values; ///< setMediaItemTakeInfo_Value
 };
+
+/** What pcm_Source_CreateFromFile hands out: just remembers its path. */
+struct FakeSource { juce::String path; };
 
 struct FakeItem
 {
@@ -60,12 +68,16 @@ struct FakeItem
     double startQn { 0.0 };
     double endQn { 0.0 };
     std::unique_ptr<FakeTake> take { std::make_unique<FakeTake>() };
+    std::map<juce::String, juce::String> ext; ///< P_EXT:* strings, keyed by the full parameter name.
+    std::map<juce::String, double> values;    ///< setMediaItemInfo_Value
 };
 
 struct World
 {
     std::vector<std::unique_ptr<FakeTrack>> tracks;
     std::vector<std::unique_ptr<FakeItem>> items;
+    std::vector<std::unique_ptr<FakeSource>> sources;
+    juce::StringArray missingFiles; ///< pcm_Source_CreateFromFile fails for these.
     int undoBeginCount { 0 };
     int undoEndCount { 0 };
     juce::String lastUndoDescription;
@@ -75,6 +87,8 @@ struct World
     bool lastSelectedValue { false };
     int mainOnCommandCalls { 0 };
     int lastCommandId { -1 };
+    int updateArrangeCalls { 0 };
+    int lastUndoFlags { 0 };
 
     FakeTrack* addTrack (juce::String name = {})
     {
@@ -137,6 +151,13 @@ inline void* getSetMediaTrackInfo (MediaTrack* tr, const char* parm, void* setNe
         return &t->customColour;
     }
 
+    if (p == "I_NCHAN")
+    {
+        if (setNewValue != nullptr)
+            t->numChannels = *static_cast<int*> (setNewValue);
+        return &t->numChannels;
+    }
+
     if (p == "B_MUTE")
     {
         if (setNewValue != nullptr)
@@ -191,8 +212,32 @@ inline bool setTrackSendInfo_Value (MediaTrack* tr, int category, int idx, const
     auto& send = t->sends[static_cast<size_t> (idx)];
     if (p == "I_SRCCHAN") { send.srcChan = value; return true; }
     if (p == "I_MIDIFLAGS") { send.midiFlags = static_cast<int> (value); return true; }
+    if (p == "I_DSTCHAN") return true;
     return false;
 }
+
+inline double getTrackSendInfo_Value (MediaTrack* tr, int category, int idx, const char* parm)
+{
+    auto* t = fromHandle (tr);
+    if (t == nullptr || category != 0 || idx < 0 || idx >= static_cast<int> (t->sends.size()))
+        return 0.0;
+    const juce::String p (parm);
+    if (p == "I_MIDIFLAGS") return t->sends[static_cast<size_t> (idx)].midiFlags;
+    if (p == "I_SRCCHAN") return t->sends[static_cast<size_t> (idx)].srcChan;
+    return 0.0;
+}
+
+inline bool getSetMediaItemTakeInfo_String (MediaItem_Take* tk, const char* parm, char* buf, bool set)
+{
+    auto* t = fromHandle (tk);
+    if (t == nullptr || juce::String (parm) != "P_NAME")
+        return false;
+    if (set) t->name = juce::String (buf);
+    else t->name.copyToUTF8 (buf, 256);
+    return true;
+}
+
+inline void updateArrange() { ++world().updateArrangeCalls; }
 
 inline int createTrackSend (MediaTrack* src, MediaTrack* dest)
 {
@@ -316,10 +361,126 @@ inline void main_OnCommand (int command, int /*flag*/)
 
 inline void undo_beginBlock2 (ReaProject*) { ++world().undoBeginCount; }
 
-inline void undo_endBlock2 (ReaProject*, const char* desc, int)
+inline void undo_endBlock2 (ReaProject*, const char* desc, int flags)
 {
     ++world().undoEndCount;
+    world().lastUndoFlags = flags;
     world().lastUndoDescription = juce::String (desc);
+}
+
+inline FakeItem* findItem (MediaItem* it)
+{
+    auto* target = fromHandle (it);
+    for (auto& p : world().items)
+        if (p.get() == target)
+            return p.get();
+    return nullptr;
+}
+
+inline int countTrackMediaItems (MediaTrack* tr)
+{
+    auto* t = fromHandle (tr);
+    return static_cast<int> (std::count_if (world().items.begin(), world().items.end(),
+                                            [t] (const auto& i) { return i->track == t; }));
+}
+
+inline MediaItem* getTrackMediaItem (MediaTrack* tr, int idx)
+{
+    auto* t = fromHandle (tr);
+    int n = 0;
+    for (auto& i : world().items)
+        if (i->track == t && n++ == idx)
+            return toHandle (i.get());
+    return nullptr;
+}
+
+inline bool getSetMediaItemInfo_String (MediaItem* it, const char* parm, char* buf, bool set)
+{
+    auto* item = findItem (it);
+    const juce::String p (parm);
+    if (item == nullptr || ! p.startsWith ("P_EXT:"))
+        return false;
+
+    if (set)
+    {
+        item->ext[p] = juce::String (buf);
+        return true;
+    }
+
+    const auto found = item->ext.find (p);
+    if (found == item->ext.end())
+        return false;
+    found->second.copyToUTF8 (buf, 64);
+    return true;
+}
+
+/** Positions are "seconds" that equal quarter notes - same identity conversion as the rest of the fake. */
+inline double getMediaItemInfo_Value (MediaItem* it, const char* parm)
+{
+    auto* item = findItem (it);
+    return (item != nullptr && juce::String (parm) == "D_POSITION") ? item->startQn : 0.0;
+}
+
+inline bool validatePtr2 (ReaProject*, void* ptr, const char* type)
+{
+    const juce::String t (type);
+    if (t == "MediaItem*")
+        return findItem (static_cast<MediaItem*> (ptr)) != nullptr;
+    if (t == "MediaTrack*")
+        for (auto& tr : world().tracks)
+            if (toHandle (tr.get()) == ptr)
+                return true;
+    return false;
+}
+
+inline MediaItem* addMediaItemToTrack (MediaTrack* tr)
+{
+    auto item = std::make_unique<FakeItem>();
+    item->track = fromHandle (tr);
+    auto* raw = item.get();
+    world().items.push_back (std::move (item));
+    return toHandle (raw);
+}
+
+inline MediaItem_Take* addTakeToMediaItem (MediaItem* it)
+{
+    auto* item = findItem (it);
+    return item != nullptr ? toHandle (item->take.get()) : nullptr;
+}
+
+inline PCM_source* pcm_Source_CreateFromFile (const char* path)
+{
+    if (world().missingFiles.contains (juce::String (path)))
+        return nullptr;
+    world().sources.push_back (std::make_unique<FakeSource> (FakeSource { juce::String (path) }));
+    return reinterpret_cast<PCM_source*> (world().sources.back().get());
+}
+
+inline bool setMediaItemTake_Source (MediaItem_Take* tk, PCM_source* src)
+{
+    auto* t = fromHandle (tk);
+    if (t == nullptr || src == nullptr)
+        return false;
+    t->sourcePath = reinterpret_cast<FakeSource*> (src)->path;
+    return true;
+}
+
+inline bool setMediaItemInfo_Value (MediaItem* it, const char* parm, double v)
+{
+    auto* item = findItem (it);
+    if (item == nullptr)
+        return false;
+    item->values[juce::String (parm)] = v;
+    return true;
+}
+
+inline bool setMediaItemTakeInfo_Value (MediaItem_Take* tk, const char* parm, double v)
+{
+    auto* t = fromHandle (tk);
+    if (t == nullptr)
+        return false;
+    t->values[juce::String (parm)] = v;
+    return true;
 }
 
 inline reaperlooper::ReaperFunctions makeFunctions()
@@ -352,6 +513,20 @@ inline reaperlooper::ReaperFunctions makeFunctions()
     f.setMediaItemSelected = setMediaItemSelected;
     f.selectAllMediaItems = selectAllMediaItems;
     f.main_OnCommand = main_OnCommand;
+    f.countTrackMediaItems = countTrackMediaItems;
+    f.getTrackMediaItem = getTrackMediaItem;
+    f.getSetMediaItemInfo_String = getSetMediaItemInfo_String;
+    f.getMediaItemInfo_Value = getMediaItemInfo_Value;
+    f.validatePtr2 = validatePtr2;
+    f.getTrackSendInfo_Value = getTrackSendInfo_Value;
+    f.getSetMediaItemTakeInfo_String = getSetMediaItemTakeInfo_String;
+    f.updateArrange = updateArrange;
+    f.addMediaItemToTrack = addMediaItemToTrack;
+    f.addTakeToMediaItem = addTakeToMediaItem;
+    f.pcm_Source_CreateFromFile = pcm_Source_CreateFromFile;
+    f.setMediaItemTake_Source = setMediaItemTake_Source;
+    f.setMediaItemInfo_Value = setMediaItemInfo_Value;
+    f.setMediaItemTakeInfo_Value = setMediaItemTakeInfo_Value;
     return f;
 }
 

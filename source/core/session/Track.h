@@ -4,6 +4,7 @@
 #include "../model/ClipTypes.h"
 #include "../engine/HostTransportState.h"
 #include "../engine/RecordBuffer.h"
+#include "../engine/AudioStretcher.h"
 #include <memory>
 #include <vector>
 
@@ -50,7 +51,21 @@ class Track
 public:
     Track() = default;
 
-    void prepare (double sampleRate) noexcept { sampleRate_ = sampleRate; }
+    void prepare (double sampleRate)
+    {
+        sampleRate_ = sampleRate;
+        stretcher_->prepare (sampleRate);
+    }
+
+    /** Replaces how audio clips are rendered (default: VarispeedStretcher). Not while processing. */
+    void setStretcher (std::unique_ptr<AudioStretcher> s)
+    {
+        if (s != nullptr)
+        {
+            stretcher_ = std::move (s);
+            stretcher_->prepare (sampleRate_);
+        }
+    }
 
     //==============================================================================
     // Grid management
@@ -72,6 +87,14 @@ public:
      * handlePadDown) and only clear once it is no longer active.
      */
     void clearClip (int row);
+
+    /**
+     * If `row` is the slot currently playing, writes note-offs for
+     * everything it might be sounding into `output`. Call (from the audio
+     * thread) before replacing, editing or clearing a clip in place, so a
+     * removed note can't hang.
+     */
+    void flushNotesIfActive (int row, juce::MidiBuffer& output, int sampleOffset = 0) const;
 
     //==============================================================================
     // Settings
@@ -99,6 +122,12 @@ public:
     // Launch state (for UI/hardware LED feedback)
 
     int getActiveSlot() const noexcept { return activeSlot_; }
+
+    /** Absolute beat at which the current active slot took over (relaunching the same slot doesn't move it). Meaningful only while getActiveSlot() >= 0. Used by PerformanceRecorder to split a recording exactly on launch boundaries. */
+    double getActiveSinceBeat() const noexcept { return activeSinceBeat_; }
+
+    /** Absolute beat of the most recent stop (quantized, gate release, or one-shot end). Not updated by clearClip(), which has no position. */
+    double getLastStopBeat() const noexcept { return lastStopBeat_; }
     int getQueuedSlot() const noexcept { return queuedSlot_; }
     bool isStopQueued() const noexcept { return stopQueued_; }
 
@@ -127,7 +156,12 @@ public:
     bool captureIntoSlot (int row, const HostTransportState& transport, int numBars);
 
     //==============================================================================
-    void processBlock (juce::MidiBuffer& output, int numSamples, const HostTransportState& transport);
+    /** `audioOut` (2 channels, at least numSamples long; may be null) receives audio clips' output, ADDED to what's there. */
+    void processBlock (juce::MidiBuffer& output, int numSamples, const HostTransportState& transport,
+                       juce::AudioBuffer<float>* audioOut = nullptr);
+
+    /** Absolute beat at which the active clip's local beat 0 last fell (its loop phase anchor). */
+    double getActiveLoopAnchorBeat() const noexcept { return activeClipLoopAnchorBeat_; }
 
     //==============================================================================
     juce::ValueTree toValueTree() const;
@@ -142,10 +176,10 @@ private:
                                     juce::MidiBuffer& output, int sampleOffset);
     void resolveLaunchNow (int row, double resolvedBeat, const HostTransportState& transport,
                             juce::MidiBuffer* output, int sampleOffset);
-    void resolveStopNow (juce::MidiBuffer* output, int sampleOffset);
+    void resolveStopNow (juce::MidiBuffer* output, int sampleOffset, double stopBeat);
 
     void emitAllNotesOff (juce::MidiBuffer& output, int sampleOffset) const;
-    void collectActiveClip (juce::MidiBuffer& output, int sampleOffset, int numSamplesForSegment,
+    void collectActiveClip (juce::MidiBuffer& output, juce::AudioBuffer<float>* audioOut, int sampleOffset, int numSamplesForSegment,
                              double segmentStartBeat, double beatsPerSample);
 
     void checkFollowAction (const HostTransportState& transport, juce::MidiBuffer& output);
@@ -167,11 +201,14 @@ private:
     double queuedBoundaryBeat_ { 0.0 };
 
     double activeClipLoopAnchorBeat_ { 0.0 };
+    double activeSinceBeat_ { 0.0 };
+    double lastStopBeat_ { 0.0 };
     int followTargetBarIndex_ { -1 }; ///< -1 = disarmed (no clip active, or its follow action is None).
     bool repeating_ { false };
 
     double sampleRate_ { 44100.0 };
     RecordBuffer recordBuffer_;
+    std::unique_ptr<AudioStretcher> stretcher_ { std::make_unique<VarispeedStretcher>() };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Track)
 };

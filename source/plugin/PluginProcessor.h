@@ -8,6 +8,8 @@
 #include "UiEventQueue.h"
 #include "ClipEditCommitQueue.h"
 #include "reaper/ReaperCellSync.h"
+#include "core/engine/PerformanceRecorder.h"
+#include <array>
 
 namespace reaperlooper
 {
@@ -26,9 +28,16 @@ namespace reaperlooper
  * controller and the UI render through - panning it (via the UI's paging
  * buttons, queued like everything else) moves both in lockstep.
  *
- * Produces no audio.
+ * Its MIDI output carries every grid column on that column's own channel
+ * (MidiOutputMerger), which the column's REAPER send filters on
+ * (TrackRouter). Audio clips play out of 17 stereo buses: bus 0 ("Main",
+ * channels 1-2) mixes every column that isn't routed anywhere, so clips
+ * are audible before routing; bus N (channels 2N+1/2N+2) is column N's
+ * own output, carried to its routed track by the same send as its MIDI.
  */
-class ReaperLooperProcessor final : public juce::AudioProcessor
+class ReaperLooperProcessor final : public juce::AudioProcessor,
+                                    private juce::AsyncUpdater,
+                                    private juce::Timer
 {
 public:
     ReaperLooperProcessor();
@@ -50,7 +59,9 @@ public:
 
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
-    bool isMidiEffect() const override { return true; }
+    bool isMidiEffect() const override { return false; }
+
+    static constexpr int kNumAudioColumns = 16;
     double getTailLengthSeconds() const override { return 0.0; }
 
     //==============================================================================
@@ -77,11 +88,34 @@ public:
     ClipEditCommitQueue& getClipEditCommitQueue() noexcept { return clipEditCommitQueue_; }
     ReaperCellSync& getReaperCellSync() noexcept { return reaperCellSync_; }
 
+    /** Saved with the project. Message thread only in practice; atomic so getStateInformation can read it from anywhere. */
+    CellEditorMode getCellEditorMode() const noexcept { return cellEditorMode_.load(); }
+    void setCellEditorMode (CellEditorMode m) noexcept { cellEditorMode_.store (m); }
+
+    /** Record Performance. Arming is message-thread; capture runs on the audio thread while armed and REAPER is playing; the take is written to the timeline (message thread) when playback stops, the playhead jumps (loop/seek), or it's disarmed. */
+    void setPerformanceArmed (bool armed) noexcept { performanceArmed_.store (armed); }
+    bool isPerformanceArmed() const noexcept { return performanceArmed_.load(); }
+    bool isCapturingPerformance() const noexcept { return capturingPerformance_.load(); }
+    /** Re-reads which columns are routed to a REAPER track (so their audio leaves on their own bus, not the main mix). Message thread; call after changing routing. */
+    void refreshRoutedColumns();
+
+    /** Attaches decoded audio to every audio clip that's missing it (e.g. after loading a project). Message thread. */
+    void reloadAudioSamples();
+
+    /** A short summary of the most recent write, e.g. "Recorded 3 clips". Message thread. */
+    juce::String getLastPerformanceResult() const { return lastPerformanceResult_; }
+
     /** A thread-safe snapshot of the transport read during the most recent processBlock() - safe to poll from the UI thread. */
     HostTransportState getLastTransportState() const noexcept;
 
 private:
+    static BusesProperties makeBuses();
     void autoDetectApcMiniMk2();
+    void ensureTrackOutputs();
+    void updatePerformanceRecording (const HostTransportState& transport, int numSamples);
+    void finishPerformanceTake (double endQn);
+    void handleAsyncUpdate() override;
+    void timerCallback() override;
     void dispatchUiEvents (const HostTransportState& transport);
     void dispatchClipEditCommits();
 
@@ -93,6 +127,21 @@ private:
     ClipEditCommitQueue clipEditCommitQueue_;
     ReaperCellSync reaperCellSync_;
     std::vector<juce::MidiBuffer> trackOutputs_;
+    juce::MidiBuffer liveInput_;
+    std::atomic<CellEditorMode> cellEditorMode_ { CellEditorMode::BuiltIn };
+
+    PerformanceRecorder performanceRecorder_;
+    std::atomic<bool> performanceArmed_ { false };
+    std::atomic<bool> capturingPerformance_ { false };
+    double lastBlockEndQn_ { 0.0 };
+    juce::SpinLock finishedTakesLock_;
+    std::vector<PerformanceTake> finishedTakes_; ///< Audio thread -> message thread hand-off.
+    juce::String lastPerformanceResult_;
+
+    std::atomic<bool> needsSampleReload_ { false }; ///< Samples decoded at a different rate than the one we're now running at.
+    std::atomic<juce::uint32> routedColumnsMask_ { 0 }; ///< Bit N set = column N routed (first 16 columns).
+    std::array<juce::AudioBuffer<float>, kNumAudioColumns> columnAudioViews_; ///< Re-pointed into the block's output each processBlock - never own data.
+    std::array<juce::AudioBuffer<float>*, kNumAudioColumns> columnAudioPtrs_ {};
 
     mutable juce::SpinLock transportStateLock_;
     HostTransportState lastTransportState_;

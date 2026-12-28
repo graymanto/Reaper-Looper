@@ -325,3 +325,25 @@ TEST_CASE ("Track serialization round-trips settings and clip slots", "[track]")
     REQUIRE (restored.getClip (3)->getName() == "Verse");
     REQUIRE (restored.getClip (3)->getLengthBeats() == Catch::Approx (8.0));
 }
+
+TEST_CASE ("flushNotesIfActive sends note-offs only for the playing slot", "[track]")
+{
+    Track track;
+    track.prepare (kSampleRate);
+    track.ensureRowCount (2);
+    setMidiClip (track, 0, makeClip (4.0))->addNote ({ 60, 100, 1, 0.0, 2.0 });
+    setMidiClip (track, 1, makeClip (4.0));
+
+    juce::MidiBuffer out;
+    track.handlePadDownImmediate (0, transportAt (0.0), out);
+    track.processBlock (out, kSamplesPerBeat, transportAt (0.0));
+    REQUIRE (track.getActiveSlot() == 0);
+
+    juce::MidiBuffer flushOther;
+    track.flushNotesIfActive (1, flushOther);
+    REQUIRE (flushOther.isEmpty());
+
+    juce::MidiBuffer flushActive;
+    track.flushNotesIfActive (0, flushActive);
+    REQUIRE (hasAnyNoteOff (flushActive));
+}

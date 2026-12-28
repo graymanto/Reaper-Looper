@@ -16,6 +16,12 @@ void MidiClip::addNote (const MidiNote& note)
     sortNotes();
 }
 
+void MidiClip::setNotes (std::vector<MidiNote> notes)
+{
+    notes_ = std::move (notes);
+    sortNotes();
+}
+
 void MidiClip::removeNoteAt (int index)
 {
     if (index >= 0 && index < static_cast<int> (notes_.size()))

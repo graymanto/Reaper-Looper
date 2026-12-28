@@ -37,6 +37,8 @@ public:
 
     //==============================================================================
     void addNote (const MidiNote& note);
+    /** Replaces every note at once - one sort, rather than addNote()'s sort per note (matters for large imports on the audio thread). */
+    void setNotes (std::vector<MidiNote> notes);
     void removeNoteAt (int index);
     void clearNotes();
     const std::vector<MidiNote>& getNotes() const noexcept { return notes_; }

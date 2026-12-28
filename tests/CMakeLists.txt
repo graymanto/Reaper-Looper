@@ -2,13 +2,19 @@ add_executable(ReaperLooperTests
     SmokeTests.cpp
     engine/LaunchQuantizerTests.cpp
     engine/LoopSegmenterTests.cpp
+    engine/MidiOutputMergerTests.cpp
+    engine/PerformanceRecorderTests.cpp
     model/MidiClipTests.cpp
+    model/MidiFileImportTests.cpp
+    model/AudioClipTests.cpp
     session/TrackTests.cpp
     session/SessionTests.cpp
+    session/PluginStateTests.cpp
     reaper/TransportBridgeTests.cpp
     reaper/TrackRegistryTests.cpp
     reaper/TrackRouterTests.cpp
     reaper/ReaperCellSyncTests.cpp
+    reaper/PerformanceWriterTests.cpp
     controller/LaunchpadProfileTests.cpp
     controller/GridViewportTests.cpp
     plugin/UiEventQueueTests.cpp

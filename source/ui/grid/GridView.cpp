@@ -1,4 +1,5 @@
 #include "GridView.h"
+#include "../../core/model/AudioClip.h"
 #include <cmath>
 
 namespace reaperlooper
@@ -50,10 +51,11 @@ GridView::GridView (Callbacks cbs) : cbs_ (std::move (cbs))
             const int id = hdr.routingCombo->getSelectedId(); // 1 = "No routing", i+2 = lastReaperTracks_[i]
             MediaTrack* newDest = (id >= 2 && id - 2 < static_cast<int> (lastReaperTracks_.size()))
                 ? lastReaperTracks_[static_cast<size_t> (id - 2)].track : nullptr;
-            MediaTrack* oldDest = hdr.currentDest;
-            hdr.currentDest = newDest;
+            const int logical = viewport_.logicalTrack (c);
+            MediaTrack* oldDest = (logical >= 0 && logical < static_cast<int> (lastColumnDestinations_.size()))
+                ? lastColumnDestinations_[static_cast<size_t> (logical)] : nullptr;
             if (cbs_.onRouteColumn)
-                cbs_.onRouteColumn (viewport_.logicalTrack (c), oldDest, newDest);
+                cbs_.onRouteColumn (logical, oldDest, newDest);
         };
         addAndMakeVisible (*h.routingCombo);
 
@@ -83,7 +85,9 @@ GridView::GridView (Callbacks cbs) : cbs_ (std::move (cbs))
             cellCbs.onTrigger = [this] (int t, int rr) { if (cbs_.onCellTrigger) cbs_.onCellTrigger (t, rr); };
             cellCbs.onTriggerImmediate = [this] (int t, int rr) { if (cbs_.onCellTriggerImmediate) cbs_.onCellTriggerImmediate (t, rr); };
             cellCbs.onRelease = [this] (int t, int rr) { if (cbs_.onCellRelease) cbs_.onCellRelease (t, rr); };
-            cellCbs.onCreatePlaceholder = [this] (int t, int rr) { if (cbs_.onCellCreatePlaceholder) cbs_.onCellCreatePlaceholder (t, rr); };
+            cellCbs.onCreateBlank = [this] (int t, int rr) { if (cbs_.onCellCreateBlank) cbs_.onCellCreateBlank (t, rr); };
+            cellCbs.onImportFile = [this] (int t, int rr) { if (cbs_.onCellImportFile) cbs_.onCellImportFile (t, rr); };
+            cellCbs.onFileDropped = [this] (int t, int rr, juce::String p) { if (cbs_.onCellFileDropped) cbs_.onCellFileDropped (t, rr, std::move (p)); };
             cellCbs.onDelete = [this] (int t, int rr) { if (cbs_.onCellDelete) cbs_.onCellDelete (t, rr); };
             cellCbs.onEdit = [this] (int t, int rr) { if (cbs_.onCellEdit) cbs_.onCellEdit (t, rr); };
             cellCbs.onEditAlternate = [this] (int t, int rr) { if (cbs_.onCellEditAlternate) cbs_.onCellEditAlternate (t, rr); };
@@ -106,12 +110,13 @@ juce::Colour GridView::colourForColumn (const Session& session, int logicalTrack
 
 void GridView::refresh (const Session& session, const GridViewport& viewport, double beatsPerBar,
                          const std::vector<TrackRegistry::TrackInfo>& reaperTracks, MediaTrack* hostTrack,
-                         double positionQuarterNotes)
+                         double positionQuarterNotes, const std::vector<MediaTrack*>& columnDestinations)
 {
     viewport_ = viewport;
     lastTotalTracks_ = session.getNumTracks();
     lastTotalRows_ = session.getNumRows();
     lastReaperTracks_ = reaperTracks;
+    lastColumnDestinations_ = columnDestinations;
 
     trackRangeLabel_.setText ("Tracks " + juce::String (viewport_.originTrack + 1) + "-"
                               + juce::String (juce::jmin (lastTotalTracks_, viewport_.originTrack + viewport_.width))
@@ -157,7 +162,9 @@ void GridView::refresh (const Session& session, const GridViewport& viewport, do
                 const juce::String label = (rt.track == hostTrack) ? (rt.name + " (this plugin's track)") : rt.name;
                 const int id = static_cast<int> (i) + 2;
                 h.routingCombo->addItem (label.isNotEmpty() ? label : "(unnamed)", id);
-                if (h.currentDest != nullptr && rt.track == h.currentDest)
+                MediaTrack* dest = logicalTrack < static_cast<int> (columnDestinations.size())
+                    ? columnDestinations[static_cast<size_t> (logicalTrack)] : nullptr;
+                if (dest != nullptr && rt.track == dest)
                     selectedId = id;
             }
             h.routingCombo->setSelectedId (selectedId, juce::dontSendNotification);
@@ -224,6 +231,7 @@ void GridView::refresh (const Session& session, const GridViewport& viewport, do
                 if (state.hasClip)
                 {
                     state.lengthBeats = track.getClip (logicalRow)->getLengthBeats();
+                    state.isAudio = dynamic_cast<const AudioClip*> (track.getClip (logicalRow)) != nullptr;
                     if (state.isActive && state.lengthBeats > 0.0)
                         progress = std::fmod (juce::jmax (0.0, positionQuarterNotes), state.lengthBeats) / state.lengthBeats;
                 }

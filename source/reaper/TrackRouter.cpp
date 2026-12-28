@@ -26,6 +26,22 @@ int findExistingSend (const ReaperFunctions& f, MediaTrack* sourceTrack, MediaTr
     return -1;
 }
 
+MediaTrack* destinationForChannel (const ReaperFunctions& f, MediaTrack* sourceTrack, int midiChannel)
+{
+    if (f.getTrackNumSends == nullptr || f.getSetTrackSendInfo == nullptr || f.getTrackSendInfo_Value == nullptr
+        || sourceTrack == nullptr)
+        return nullptr;
+
+    const int n = f.getTrackNumSends (sourceTrack, 0);
+    for (int i = 0; i < n; ++i)
+    {
+        const int flags = static_cast<int> (f.getTrackSendInfo_Value (sourceTrack, 0, i, "I_MIDIFLAGS"));
+        if ((flags & 31) == midiChannel) // low 5 bits = source channel; see routeColumnToTrack
+            return static_cast<MediaTrack*> (f.getSetTrackSendInfo (sourceTrack, 0, i, "P_DESTTRACK", nullptr));
+    }
+    return nullptr;
+}
+
 int routeColumnToTrack (const ReaperFunctions& f, ReaProject* proj,
                         MediaTrack* sourceTrack, MediaTrack* destTrack, int midiChannel)
 {
@@ -42,10 +58,21 @@ int routeColumnToTrack (const ReaperFunctions& f, ReaProject* proj,
 
     if (sendIdx >= 0)
     {
-        // I_SRCCHAN = -1: no audio send. This plugin is MIDI-only
-        // (IS_MIDI_EFFECT, no audio buses); CreateTrackSend's defaults
-        // would otherwise carry audio too.
-        f.setTrackSendInfo_Value (sourceTrack, 0, sendIdx, "I_SRCCHAN", -1.0);
+        // Audio: the column's own stereo pair (channel index 2 + 2*column,
+        // zero-based - channels 1-2 are the main mix for unrouted columns).
+        const int column = juce::jlimit (1, 16, midiChannel) - 1;
+        const int firstChannel = 2 + 2 * column;
+        if (f.getSetMediaTrackInfo != nullptr)
+        {
+            auto* nch = static_cast<int*> (f.getSetMediaTrackInfo (sourceTrack, "I_NCHAN", nullptr));
+            if (nch != nullptr && *nch < firstChannel + 2)
+            {
+                int wanted = kAudioChannelsNeeded;
+                f.getSetMediaTrackInfo (sourceTrack, "I_NCHAN", &wanted);
+            }
+        }
+        f.setTrackSendInfo_Value (sourceTrack, 0, sendIdx, "I_SRCCHAN", static_cast<double> (firstChannel));
+        f.setTrackSendInfo_Value (sourceTrack, 0, sendIdx, "I_DSTCHAN", 0.0);
 
         // I_MIDIFLAGS: low 5 bits = source channel (1-16, or 0 = all),
         // next 5 bits = destination channel (0 = orig, i.e. unchanged).

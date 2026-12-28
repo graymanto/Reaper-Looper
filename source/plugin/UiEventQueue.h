@@ -41,7 +41,7 @@ public:
         SceneLaunch,
         TrackStop,
         ClearClip,         ///< Delete whatever's in (track, row).
-        CreatePlaceholder, ///< Create a short placeholder clip at (track, row) - see Phase 5.
+        CreateBlank,       ///< Create an empty one-bar MIDI clip at (track, row), bar length from the live transport.
         AddTrack,
         AddScene,
         PageTracks,       ///< Pan the shared GridViewport by `track` columns (field reused to carry the delta).
@@ -65,7 +65,7 @@ public:
     void pushSceneLaunch (int row) { push ({ Type::SceneLaunch, -1, row }); }
     void pushTrackStop (int track) { push ({ Type::TrackStop, track, -1 }); }
     void pushClearClip (int track, int row) { push ({ Type::ClearClip, track, row }); }
-    void pushCreatePlaceholder (int track, int row) { push ({ Type::CreatePlaceholder, track, row }); }
+    void pushCreateBlank (int track, int row) { push ({ Type::CreateBlank, track, row }); }
     void pushAddTrack() { push ({ Type::AddTrack, -1, -1 }); }
     void pushAddScene() { push ({ Type::AddScene, -1, -1 }); }
     void pushPageTracks (int delta) { push ({ Type::PageTracks, delta, -1 }); }

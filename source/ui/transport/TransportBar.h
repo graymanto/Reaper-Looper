@@ -9,9 +9,6 @@
 namespace reaperlooper
 {
 
-/** Phase 5's dual cell-editing mode - see ReaperCellSync and PianoRollEditor's doc comments. A global setting for now, not persisted or per-cell (see the plan). */
-enum class CellEditorMode { BuiltIn, ReaperNative };
-
 /**
  * A minimal transport strip - deliberately not `sequenced`'s TransportBar
  * (BPM drag/tap-tempo, rewind/play/stop, project save/load). None of that
@@ -30,12 +27,19 @@ public:
         std::function<void()> onToggleRecord;
         std::function<void (LaunchQuantize)> onGlobalQuantizeChanged;
         std::function<void (CellEditorMode)> onCellEditorModeChanged;
+        std::function<void (bool armed)> onRecordPerformanceToggled;
     };
 
     explicit TransportBar (Callbacks cbs);
 
     /** `reaperStatus`/`hardwareStatus` are short, already-formatted strings (e.g. "REAPER: connected"). */
     void refresh (const HostTransportState& transport, const juce::String& reaperStatus, const juce::String& hardwareStatus);
+
+    /** Record Performance status: armed (button lit), capturing (REAPER playing while armed), and the last write's result, shown in the status area until the next one. */
+    void showPerformanceState (bool armed, bool capturing, const juce::String& lastResult);
+
+    /** Shows saved settings without firing the change callbacks. */
+    void showSettings (LaunchQuantize globalQuantize, CellEditorMode editorMode);
 
     void resized() override;
     void paint (juce::Graphics&) override;
@@ -46,6 +50,8 @@ private:
     juce::Label positionLabel_;
     juce::Label bpmLabel_;
     juce::TextButton recordButton_ { "REC" };
+    juce::TextButton recordGridButton_ { "REC GRID" };
+    juce::String performanceStatus_;
     juce::ComboBox quantizeCombo_;
     juce::ComboBox cellEditorModeCombo_;
     juce::Label statusLabel_;

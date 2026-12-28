@@ -53,6 +53,13 @@ add_library(ReaperLooperCore STATIC
     source/core/model/MidiClip.cpp
     source/core/model/ClipFactory.h
     source/core/model/ClipFactory.cpp
+    source/core/model/MidiFileImport.h
+    source/core/model/MidiFileImport.cpp
+    source/core/model/AudioSample.h
+    source/core/model/AudioClip.h
+    source/core/model/AudioClip.cpp
+    source/core/model/AudioTempoGuess.h
+    source/core/model/AudioTempoGuess.cpp
     source/core/engine/HostTransportState.h
     source/core/engine/LaunchQuantizer.h
     source/core/engine/LaunchQuantizer.cpp
@@ -60,12 +67,20 @@ add_library(ReaperLooperCore STATIC
     source/core/engine/LoopSegmenter.cpp
     source/core/engine/RecordBuffer.h
     source/core/engine/RecordBuffer.cpp
+    source/core/engine/MidiOutputMerger.h
+    source/core/engine/MidiOutputMerger.cpp
+    source/core/engine/PerformanceRecorder.h
+    source/core/engine/PerformanceRecorder.cpp
+    source/core/engine/AudioStretcher.h
+    source/core/engine/AudioStretcher.cpp
     source/core/session/Track.h
     source/core/session/Track.cpp
     source/core/session/Session.h
     source/core/session/Session.cpp
     source/core/session/ProjectSerializer.h
     source/core/session/ProjectSerializer.cpp
+    source/core/session/PluginState.h
+    source/core/session/PluginState.cpp
     source/core/controller/GridViewport.h
     source/core/controller/LaunchpadProfile.h
     source/core/controller/LaunchpadProfile.cpp
@@ -106,6 +121,12 @@ add_library(ReaperLooperReaperAdapter STATIC
     source/reaper/TrackRouter.cpp
     source/reaper/ReaperCellSync.h
     source/reaper/ReaperCellSync.cpp
+    source/reaper/MidiItemUnits.h
+    source/reaper/PerformanceWriter.h
+    source/reaper/PerformanceWriter.cpp
+    source/reaper/ReaperStretcher.h
+    source/reaper/ReaperStretcher.cpp
+    source/reaper/sdk/ReaperPitchShift.h
     source/reaper/sdk/ReaperForwardDecls.h
     source/reaper/sdk/reaper_plugin_functions.h
     source/reaper/sdk/reaper_vst3_interfaces.h
@@ -132,7 +153,8 @@ set(REAPERLOOPER_PLUGIN_ARGS
     FORMATS                     VST3 Standalone
     PRODUCT_NAME                "ReaperLooper"
     BUNDLE_ID                   "com.reaperlooper.plugin"
-    IS_MIDI_EFFECT               TRUE
+    IS_MIDI_EFFECT               FALSE
+    IS_SYNTH                     TRUE
     NEEDS_MIDI_INPUT             TRUE
     NEEDS_MIDI_OUTPUT            TRUE
     EDITOR_WANTS_KEYBOARD_FOCUS  TRUE
@@ -152,6 +174,7 @@ target_sources(ReaperLooper
         source/plugin/PluginProcessor.cpp
         source/plugin/PluginEditor.cpp
         source/plugin/LaunchpadController.cpp
+        source/plugin/AudioFileLoader.cpp
         source/ui/ReaperLooperLookAndFeel.cpp
         source/ui/grid/ClipCell.cpp
         source/ui/grid/GridView.cpp

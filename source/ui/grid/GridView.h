@@ -39,7 +39,9 @@ public:
         std::function<void (int track, int row)> onCellTrigger;
         std::function<void (int track, int row)> onCellTriggerImmediate;
         std::function<void (int track, int row)> onCellRelease;
-        std::function<void (int track, int row)> onCellCreatePlaceholder;
+        std::function<void (int track, int row)> onCellCreateBlank;
+        std::function<void (int track, int row)> onCellImportFile;
+        std::function<void (int track, int row, juce::String path)> onCellFileDropped;
         std::function<void (int track, int row)> onCellDelete;
         std::function<void (int track, int row)> onCellEdit;          ///< Double-click an occupied cell.
         std::function<void (int track, int row)> onCellEditAlternate; ///< Shift+double-click an occupied cell.
@@ -69,7 +71,7 @@ public:
      */
     void refresh (const Session& session, const GridViewport& viewport, double beatsPerBar,
                   const std::vector<TrackRegistry::TrackInfo>& reaperTracks, MediaTrack* hostTrack,
-                  double positionQuarterNotes);
+                  double positionQuarterNotes, const std::vector<MediaTrack*>& columnDestinations);
 
     void resized() override;
     void paint (juce::Graphics&) override;
@@ -81,6 +83,7 @@ private:
     GridViewport viewport_; ///< A mirror of whatever was last passed to refresh() - GridView does not own this (see the class doc comment).
     int lastTotalTracks_ { 0 }; ///< From the most recent refresh() - enables/disables the paging buttons.
     int lastTotalRows_ { 0 };
+    std::vector<MediaTrack*> lastColumnDestinations_; ///< Per logical track, read from REAPER's real sends each refresh - not remembered here.
     std::vector<TrackRegistry::TrackInfo> lastReaperTracks_; ///< So a routing combo's onChange (fired later, by the user) can map its selected id back to a MediaTrack*.
 
     std::vector<std::vector<std::unique_ptr<ClipCell>>> cells_; // [col][row], sized to viewport_.width x viewport_.height
@@ -90,7 +93,6 @@ private:
         std::unique_ptr<juce::Label> nameLabel;
         std::unique_ptr<juce::ComboBox> routingCombo;
         std::unique_ptr<juce::TextButton> stopButton;
-        MediaTrack* currentDest { nullptr };
     };
     std::vector<ColumnHeader> headers_; // one per physical column
 
